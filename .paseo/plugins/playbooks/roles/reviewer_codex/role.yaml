@@ -1,0 +1,4 @@
+title: Tier 3 审查官 A (Codex High)
+readonly: true
+agent:
+  tier: codex_high
