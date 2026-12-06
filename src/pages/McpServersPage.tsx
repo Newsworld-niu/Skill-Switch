@@ -59,7 +59,7 @@ export function McpServersPage({ activeMode, onChangeMode }: Props) {
     uninstallFromProject,
     checkStatus,
   } = useMcp();
-  const { allApps, visibleMcpApps, getAppMeta } = useApps();
+  const { visibleSkillApps, visibleMcpApps, getAppMeta } = useApps();
   const { projects } = useProjects();
   const toast = useToast();
   const confirm = useConfirm();
@@ -345,7 +345,7 @@ export function McpServersPage({ activeMode, onChangeMode }: Props) {
     }
   };
 
-  const t3Meta = allApps.find((a) => a.id === "t3");
+  const t3Meta = visibleSkillApps.find((a) => a.id === "t3");
 
   return (
     <div className={s.page}>

@@ -18,7 +18,7 @@ import { formatSkillOperationError } from "../services/skill";
 import s from "./CreatePage.module.css";
 
 const SKILL_HINT =
-  "SKILL.md 是通用 Skill 入口，Claude、T3、反重力等各客户端均兼容读取";
+  "SKILL.md 是通用 Skill 入口，Claude、Codex、反重力等各客户端均兼容读取";
 
 function defaultSkillContent(name: string): string {
   return `---
