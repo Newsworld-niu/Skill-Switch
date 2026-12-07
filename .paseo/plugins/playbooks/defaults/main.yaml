@@ -12,12 +12,12 @@ tiers:
     thinking: high
   opus_high:
     - { provider: claude, model: claude-opus-5-5, mode: bypassPermissions, thinking: high }
-    - { provider: antigravity, model: claude-opus-5-5, mode: full-access, thinking: high }
 
 providers:
-  exhausted_for: 1h
+  exhausted_for: 5m
   usage: { check: true, threshold: 100 }
-  on_exhausted: fail
+  on_exhausted: wait
+  max_wait: 6h
 
 agent:
   tier: neon_xhigh

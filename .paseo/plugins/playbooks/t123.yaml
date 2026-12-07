@@ -1,5 +1,5 @@
-title: 软件开发三层流水线 (T1 三方确认 / T2 / T3)
-description: Tier 1 三方确认定案（Neon XHigh 草拟 → Codex High ∥ Opus 5.5 并行独立评估 → Neon 融合定稿）→ Tier 2 Opus 5.5 主力编码（额度受限自动回退 Antigravity）→ Tier 3 双模型并行交叉审查（Codex ∥ Neon）与自动返工闭环。
+title: 软件开发三层流水线 (T1 三方确认 / T2 三线分流 / T3)
+description: Tier 1 三方确认定案（Neon XHigh 草拟 → Codex High ∥ Opus 5.5 并行独立评估 → Neon 融合定稿并判定 lane）→ Tier 2 按 lane 三线分流编码（frontend_hard → Opus 5.5 High，额度由 ZeroSub 在 Claude 账号间切换、全部用完时等待恢复；backend_hard → Codex High；routine → Neon XHigh）→ Tier 3 按 lane 避开自审的双模型并行审查（frontend_hard：Codex ∥ Neon；backend_hard：Opus ∥ Neon；routine：Codex ∥ Opus）→ 打回时由同线同模型的 t2_fix 定点返工后再审（最多 3 轮）。
 
 inputs:
   request:
@@ -15,18 +15,33 @@ inputs:
     default: false
     description: 是否在 Tier 1 三方定案后暂停等待人工确认再动工（默认 false 自动直通）
 
+# 模板不支持条件取值，未运行步骤的引用会渲染为 (none)。
+# 因此每个输出按 lane 各占一行：只有本次 lane 那一行有内容；该行「最后一轮返工」不是 (none) 时以它为准，否则以「首次实现」为准。
 outputs:
+  lane:
+    type: string
+    value: "{{ steps.t1_finalize_plan.outputs.lane }}"
   summary:
     type: string
-    value: "{{ steps.t2_implement.outputs.summary }}"
+    value: |-
+      frontend_hard｜最后一轮返工：{{ steps.t2_fix_frontend.outputs.summary }}｜首次实现：{{ steps.t2_impl_frontend.outputs.summary }}
+      backend_hard｜最后一轮返工：{{ steps.t2_fix_backend.outputs.summary }}｜首次实现：{{ steps.t2_impl_backend.outputs.summary }}
+      routine｜最后一轮返工：{{ steps.t2_fix_routine.outputs.summary }}｜首次实现：{{ steps.t2_impl_routine.outputs.summary }}
   changed_files:
     type: string
-    value: "{{ steps.t2_implement.outputs.changed_files }}"
+    value: |-
+      frontend_hard｜最后一轮返工：{{ steps.t2_fix_frontend.outputs.changed_files }}｜首次实现：{{ steps.t2_impl_frontend.outputs.changed_files }}
+      backend_hard｜最后一轮返工：{{ steps.t2_fix_backend.outputs.changed_files }}｜首次实现：{{ steps.t2_impl_backend.outputs.changed_files }}
+      routine｜最后一轮返工：{{ steps.t2_fix_routine.outputs.changed_files }}｜首次实现：{{ steps.t2_impl_routine.outputs.changed_files }}
   test_report:
     type: string
-    value: "{{ steps.t2_implement.outputs.test_report }}"
+    value: |-
+      frontend_hard｜最后一轮返工：{{ steps.t2_fix_frontend.outputs.test_report }}｜首次实现：{{ steps.t2_impl_frontend.outputs.test_report }}
+      backend_hard｜最后一轮返工：{{ steps.t2_fix_backend.outputs.test_report }}｜首次实现：{{ steps.t2_impl_backend.outputs.test_report }}
+      routine｜最后一轮返工：{{ steps.t2_fix_routine.outputs.test_report }}｜首次实现：{{ steps.t2_impl_routine.outputs.test_report }}
 
 steps:
+  # ------------------------------------------------------------------ Tier 1
   - id: t1_draft
     title: Tier 1a · Neon 草拟方案
     role:
@@ -38,7 +53,7 @@ steps:
         【补充约束与验收标准】
         {{ inputs.constraints }}
 
-        请只读调研当前仓库代码，定位根因与受影响模块，草拟完整技术方案（含拟修改文件、核心设计、边界情况与验证命令）。
+        请只读调研当前仓库代码，定位根因与受影响模块，草拟完整技术方案（含拟修改文件、核心设计、边界情况与验证命令），并初步判断主要难点落在前端、后端/数据/并发，还是属于常规改动。
     inputs: [request, constraints]
     outputs:
       draft_plan: { type: string, description: 初版技术方案与验证计划 }
@@ -84,7 +99,7 @@ steps:
       critique_opus: { type: string, description: Opus 5.5 独立实现评估与落地建议 }
 
   - id: t1_finalize_plan
-    title: Tier 1c · 三方共识融合定稿
+    title: Tier 1c · 三方共识融合定稿与分线
     needs: [t1_draft, t1_critique_codex, t1_critique_opus]
     role:
       name: planner_neon
@@ -105,10 +120,17 @@ steps:
         {{ inputs.critique_opus }}
 
         请综合 Neon、Codex、Opus 三方意见，逐条吸收有效建议、消解分歧，输出可直接交给 Tier 2 执行的三方确认最终实施方案与精确验证命令（严禁改文件）。
+
+        同时给出 `lane`（决定 Tier 2 由谁编码、Tier 3 由谁审查），判定标准：
+        - `frontend_hard`：主要难点在前端（复杂交互与状态管理、组件架构、渲染/样式/布局、浏览器兼容、前端性能等）→ Tier 2 由 Opus 5.5 High 编码，Tier 3 由 Codex + Neon 审查；
+        - `backend_hard`：主要难点在后端、数据或并发（服务端逻辑、API/契约、数据库与迁移、数据处理与一致性、并发/异步/竞态、性能与资源）→ Tier 2 由 Codex High 编码，Tier 3 由 Opus + Neon 审查；
+        - `routine`：其余常规改动（难点不突出的小功能、Bug 修复、配置、文档、脚本、简单重构等）→ Tier 2 由 Neon XHigh 编码，Tier 3 由 Codex + Opus 审查。
+        前后端都难时，按主要难点（最容易出错、最需要强模型把关的部分）归到一条线，只能选一个值，并在方案开头用一句话说明判定理由。
     inputs: [request, constraints, draft_plan, critique_codex, critique_opus]
     outputs:
-      final_plan: { type: string, description: 三方确认的最终可执行技术方案 }
+      final_plan: { type: string, description: 三方确认的最终可执行技术方案（开头一句说明 lane 判定理由） }
       verification_commands: { type: string, description: 必须执行的测试与检查命令 }
+      lane: { type: enum, values: [frontend_hard, backend_hard, routine], description: Tier 2/3 分线：前端难点重 frontend_hard；后端/数据/并发难点重 backend_hard；其余 routine }
 
   - id: plan_gate
     title: 方案人工确认（可选）
@@ -116,7 +138,9 @@ steps:
     when: { approve_plan: true }
     gate:
       question: |
-        Tier 1 三方（Neon + Codex + Opus 5.5）方案已定稿，请确认是否交由 Tier 2（Opus 5.5）动工：
+        Tier 1 三方（Neon + Codex + Opus 5.5）方案已定稿，判定 lane = {{ steps.t1_finalize_plan.outputs.lane }}。
+        确认后按 lane 交由 Tier 2 动工：frontend_hard → Opus 5.5 High；backend_hard → Codex High；routine → Neon XHigh。
+        Tier 3 审查避开编码模型：frontend_hard → Codex + Neon；backend_hard → Opus + Neon；routine → Codex + Opus。
 
         {{ steps.t1_finalize_plan.outputs.final_plan }}
       choices:
@@ -125,12 +149,17 @@ steps:
     on:
       rejected: { goto: t1_draft, max_loops: 3 }
 
-  - id: t2_implement
-    title: Tier 2 · Opus 编码与自测
+  # ------------------------------------------------------------------ Tier 2：按 lane 三选一首次实现
+  # 会改文件的步骤必须用 needs 串成一条链（插件的并发规则不看 when），所以 6 个 T2 步骤依次串联：
+  # impl_frontend → impl_backend → impl_routine → fix_frontend → fix_backend → fix_routine。
+  # 不属于本次 lane 的步骤会被 when 跳过，跳过即视为完成，不会拖慢流程。
+  - id: t2_impl_frontend
+    title: Tier 2 · 前端难点线 · Opus 5.5 编码与自测
     needs: [plan_gate]
+    when: { steps.t1_finalize_plan.outputs.lane: frontend_hard }
     role:
-      name: implementer_opus
-      prompt: |
+      name: implementer_frontend
+      prompt: &impl_prompt |
         【任务目标】
         {{ inputs.request }}
 
@@ -143,44 +172,104 @@ steps:
         【必须执行的验证命令】
         {{ inputs.verification_commands }}
 
-        请按方案完成代码实现并运行验证命令。若是 Tier 3 打回的返工轮次，务必优先逐条解决下方反馈，并重新运行全部相关测试。
+        请按定稿方案完成代码实现并运行全部验证命令，如实汇报 `summary`、`changed_files` 与 `test_report`。
     inputs: [request, constraints, final_plan, verification_commands]
-    outputs:
+    outputs: &impl_outputs
       summary: { type: string, description: 本轮改动摘要 }
       changed_files: { type: string, description: 修改或新增的文件列表 }
       test_report: { type: string, description: 实际执行的测试命令与结果 }
     retries: 1
     timeout: 1h
 
-  - id: t3_review_codex
-    title: Tier 3a · Codex 独立审查
-    needs: [t2_implement]
+  - id: t2_impl_backend
+    title: Tier 2 · 后端/数据/并发难点线 · Codex 编码与自测
+    needs: [t2_impl_frontend]
+    when: { steps.t1_finalize_plan.outputs.lane: backend_hard }
     role:
-      name: reviewer_codex
-      prompt: |
-        【任务目标】
+      name: implementer_backend
+      prompt: *impl_prompt
+    inputs: [request, constraints, final_plan, verification_commands]
+    outputs: *impl_outputs
+    retries: 1
+    timeout: 1h
+
+  - id: t2_impl_routine
+    title: Tier 2 · 常规线 · Neon 编码与自测
+    needs: [t2_impl_backend]
+    when: { steps.t1_finalize_plan.outputs.lane: routine }
+    role:
+      name: implementer_routine
+      prompt: *impl_prompt
+    inputs: [request, constraints, final_plan, verification_commands]
+    outputs: *impl_outputs
+    retries: 1
+    timeout: 1h
+
+  # ------------------------------------------------------------------ Tier 2：定点返工（由同线 t3_triage_<lane> 的 goto 进入）
+  # 首轮 loop = 0 被跳过；triage 打回时 goto 本线 fix，fix 的 loop >= 1 才运行（模型与本线首次实现相同）。
+  # 同时测 lane：goto fix_frontend 也会重置并抬高其后 fix_backend / fix_routine 的 loop，靠 lane 条件把它们继续跳过。
+  - id: t2_fix_frontend
+    title: Tier 2 · 前端难点线 · Opus 5.5 定点返工
+    needs: [t2_impl_routine]
+    when: { steps.t1_finalize_plan.outputs.lane: frontend_hard, loop: ">=1" }
+    role:
+      name: implementer_frontend
+      prompt: &fix_prompt |
+        【任务目标（仅作背景，不要据此重新实现）】
         {{ inputs.request }}
 
-        【定稿方案】
-        {{ inputs.final_plan }}
+        【补充约束】
+        {{ inputs.constraints }}
 
-        【Tier 2 改动摘要与自测】
-        {{ inputs.summary }}
-        改动文件：{{ inputs.changed_files }}
-        测试报告：{{ inputs.test_report }}
+        【定稿方案中的验证命令】
+        {{ inputs.verification_commands }}
 
-        请只读检查当前工作区 diff 与相关代码，核查逻辑、边界、安全、错误处理与测试充分性，输出 `verdict`（approved / changes_requested）与 `findings`。
-    inputs: [request, final_plan, summary, changed_files, test_report]
-    outputs:
-      verdict: { type: enum, values: [approved, changes_requested], description: 审查结论 }
-      findings: { type: string, description: 具体问题列表或确认通过说明 }
+        这是 Tier 3 打回后的定点返工，由本线首次实现时的同一模型执行。
+        返工清单（Tier 3 分诊合并去重后的 fix_list，末尾附返工后必须执行的验证命令）见下方「Feedback to address」。
+        若下方没有「Feedback to address」（例如方案被人工退回重规划后的第一轮），说明本轮没有返工清单：不要改任何文件，直接汇报 summary「无返工清单，本轮未改动」、changed_files「无」、test_report「未执行（无返工）」。
 
-  - id: t3_review_neon
-    title: Tier 3b · Neon 独立审查
-    needs: [t2_implement]
+        硬性要求：
+        - 只改清单列出的问题，只看清单涉及的文件和 git diff，不要重新通读仓库，不要顺手重构。
+        - 先自己执行 `git diff`（需要时加 `git status` / `git diff --stat`）查看当前改动，再逐条修复清单。
+        - 修完后运行清单末尾的验证命令（清单未列出时用上方定稿验证命令）；与改动相关的测试必须重跑，严禁伪造或跳过测试结果。
+        - 汇报 `summary`（逐条说明清单每一项如何处理）、`changed_files`（本轮返工修改的文件）与 `test_report`（实际执行的命令与结果）。
+    inputs: [request, constraints, verification_commands]
+    outputs: *impl_outputs
+    retries: 1
+    timeout: 1h
+
+  - id: t2_fix_backend
+    title: Tier 2 · 后端/数据/并发难点线 · Codex 定点返工
+    needs: [t2_fix_frontend]
+    when: { steps.t1_finalize_plan.outputs.lane: backend_hard, loop: ">=1" }
     role:
-      name: reviewer_neon
-      prompt: |
+      name: implementer_backend
+      prompt: *fix_prompt
+    inputs: [request, constraints, verification_commands]
+    outputs: *impl_outputs
+    retries: 1
+    timeout: 1h
+
+  - id: t2_fix_routine
+    title: Tier 2 · 常规线 · Neon 定点返工
+    needs: [t2_fix_backend]
+    when: { steps.t1_finalize_plan.outputs.lane: routine, loop: ">=1" }
+    role:
+      name: implementer_routine
+      prompt: *fix_prompt
+    inputs: [request, constraints, verification_commands]
+    outputs: *impl_outputs
+    retries: 1
+    timeout: 1h
+
+  # ------------------------------------------------------------------ Tier 3：按 lane 避开自审的双审
+  - id: t3_review_frontend_codex
+    title: Tier 3 · 前端难点线 · Codex 审查
+    needs: [t2_fix_routine]
+    when: { steps.t1_finalize_plan.outputs.lane: frontend_hard }
+    role:
+      name: reviewer_codex
+      prompt: &review_prompt |
         【任务目标】
         {{ inputs.request }}
 
@@ -190,58 +279,253 @@ steps:
         【定稿方案】
         {{ inputs.final_plan }}
 
-        【Tier 2 改动摘要与自测】
+        【Tier 2 本线首次实现的摘要与自测】
         {{ inputs.summary }}
         改动文件：{{ inputs.changed_files }}
         测试报告：{{ inputs.test_report }}
 
-        请只读检查当前工作区 diff，核查需求完整度、架构契合度、潜在回归与可维护性，输出 `verdict`（approved / changes_requested）与 `findings`。
-    inputs: [request, constraints, final_plan, summary, changed_files, test_report]
-    outputs:
+        审查范围以当前工作区 `git diff` 为准：若之前已有返工轮次，上面的摘要只代表首次实现，返工内容同样体现在 diff 中，请一并核查。
+        请只读检查 diff 与相关代码，按你的角色重点审查，输出 `verdict`（approved / changes_requested）与 `findings`。
+    inputs:
+      request: ~
+      constraints: ~
+      final_plan: ~
+      summary: "{{ steps.t2_impl_frontend.outputs.summary }}"
+      changed_files: "{{ steps.t2_impl_frontend.outputs.changed_files }}"
+      test_report: "{{ steps.t2_impl_frontend.outputs.test_report }}"
+    outputs: &review_outputs
       verdict: { type: enum, values: [approved, changes_requested], description: 审查结论 }
       findings: { type: string, description: 具体问题列表或确认通过说明 }
 
+  - id: t3_review_frontend_neon
+    title: Tier 3 · 前端难点线 · Neon 审查
+    needs: [t2_fix_routine]
+    when: { steps.t1_finalize_plan.outputs.lane: frontend_hard }
+    role:
+      name: reviewer_neon
+      prompt: *review_prompt
+    inputs:
+      request: ~
+      constraints: ~
+      final_plan: ~
+      summary: "{{ steps.t2_impl_frontend.outputs.summary }}"
+      changed_files: "{{ steps.t2_impl_frontend.outputs.changed_files }}"
+      test_report: "{{ steps.t2_impl_frontend.outputs.test_report }}"
+    outputs: *review_outputs
+
+  - id: t3_review_backend_opus
+    title: Tier 3 · 后端/数据/并发难点线 · Opus 5.5 审查
+    needs: [t2_fix_routine]
+    when: { steps.t1_finalize_plan.outputs.lane: backend_hard }
+    role:
+      name: reviewer_opus
+      prompt: *review_prompt
+    inputs:
+      request: ~
+      constraints: ~
+      final_plan: ~
+      summary: "{{ steps.t2_impl_backend.outputs.summary }}"
+      changed_files: "{{ steps.t2_impl_backend.outputs.changed_files }}"
+      test_report: "{{ steps.t2_impl_backend.outputs.test_report }}"
+    outputs: *review_outputs
+
+  - id: t3_review_backend_neon
+    title: Tier 3 · 后端/数据/并发难点线 · Neon 审查
+    needs: [t2_fix_routine]
+    when: { steps.t1_finalize_plan.outputs.lane: backend_hard }
+    role:
+      name: reviewer_neon
+      prompt: *review_prompt
+    inputs:
+      request: ~
+      constraints: ~
+      final_plan: ~
+      summary: "{{ steps.t2_impl_backend.outputs.summary }}"
+      changed_files: "{{ steps.t2_impl_backend.outputs.changed_files }}"
+      test_report: "{{ steps.t2_impl_backend.outputs.test_report }}"
+    outputs: *review_outputs
+
+  - id: t3_review_routine_codex
+    title: Tier 3 · 常规线 · Codex 审查
+    needs: [t2_fix_routine]
+    when: { steps.t1_finalize_plan.outputs.lane: routine }
+    role:
+      name: reviewer_codex
+      prompt: *review_prompt
+    inputs:
+      request: ~
+      constraints: ~
+      final_plan: ~
+      summary: "{{ steps.t2_impl_routine.outputs.summary }}"
+      changed_files: "{{ steps.t2_impl_routine.outputs.changed_files }}"
+      test_report: "{{ steps.t2_impl_routine.outputs.test_report }}"
+    outputs: *review_outputs
+
+  - id: t3_review_routine_opus
+    title: Tier 3 · 常规线 · Opus 5.5 审查
+    needs: [t2_fix_routine]
+    when: { steps.t1_finalize_plan.outputs.lane: routine }
+    role:
+      name: reviewer_opus
+      prompt: *review_prompt
+    inputs:
+      request: ~
+      constraints: ~
+      final_plan: ~
+      summary: "{{ steps.t2_impl_routine.outputs.summary }}"
+      changed_files: "{{ steps.t2_impl_routine.outputs.changed_files }}"
+      test_report: "{{ steps.t2_impl_routine.outputs.test_report }}"
+    outputs: *review_outputs
+
   - id: t3_verdict
-    title: Tier 3 结论路由
-    needs: [t3_review_codex, t3_review_neon]
+    title: Tier 3 结论路由（按 lane 读取对应双审）
+    needs:
+      - t3_review_frontend_codex
+      - t3_review_frontend_neon
+      - t3_review_backend_opus
+      - t3_review_backend_neon
+      - t3_review_routine_codex
+      - t3_review_routine_opus
     branch:
       cases:
-        - name: approved
+        - name: approved_frontend
           if:
-            steps.t3_review_codex.outputs.verdict: approved
-            steps.t3_review_neon.outputs.verdict: approved
+            steps.t1_finalize_plan.outputs.lane: frontend_hard
+            steps.t3_review_frontend_codex.outputs.verdict: approved
+            steps.t3_review_frontend_neon.outputs.verdict: approved
+          end: true
+        - name: approved_backend
+          if:
+            steps.t1_finalize_plan.outputs.lane: backend_hard
+            steps.t3_review_backend_opus.outputs.verdict: approved
+            steps.t3_review_backend_neon.outputs.verdict: approved
+          end: true
+        - name: approved_routine
+          if:
+            steps.t1_finalize_plan.outputs.lane: routine
+            steps.t3_review_routine_codex.outputs.verdict: approved
+            steps.t3_review_routine_opus.outputs.verdict: approved
           end: true
         - name: needs_triage
 
-  - id: t3_triage
-    title: Tier 3c · 审查意见汇总分诊
+  # ------------------------------------------------------------------ Tier 3：按 lane 分诊，打回进入同线 t2_fix
+  - id: t3_triage_frontend
+    title: Tier 3c · 前端难点线 · 审查意见分诊（Codex + Neon）
     needs: [t3_verdict]
-    when: { steps.t3_verdict.outcome: needs_triage }
+    when: { steps.t1_finalize_plan.outputs.lane: frontend_hard }
     role:
       name: planner_neon
       prompt: |
         【任务目标】
         {{ inputs.request }}
 
+        【分线】frontend_hard：Tier 2 由 Opus 5.5 编码，本轮两位审查者为 Codex（reviewer_codex）与 Neon（reviewer_neon）。
+
         【Codex 审查结果】
-        结论：{{ inputs.codex_verdict }}
+        结论：{{ inputs.verdict_a }}
         意见：
-        {{ inputs.codex_findings }}
+        {{ inputs.findings_a }}
 
         【Neon 审查结果】
-        结论：{{ inputs.neon_verdict }}
+        结论：{{ inputs.verdict_b }}
         意见：
-        {{ inputs.neon_findings }}
+        {{ inputs.findings_b }}
 
-        请核实两份审查意见（只读不改文件）：
-        - 若存在真实 Bug、回归、漏测或未满足约束：在汇报 `summary` 中给出合并去重后的逐条返工修改清单（含文件位置与修复要求），并选择 outcome `changes_requested`；
-        - 若全部问题经核查属于误报或非阻塞建议：说明原因并选择 outcome `approved`。
+        【必须执行的验证命令】
+        {{ inputs.verification_commands }}
+
+        请核实 Codex 与 Neon 两份审查意见（只读不改文件，可看 `git diff`）：
+        - 若存在真实 Bug、回归、漏测或未满足约束：选择 outcome `changes_requested`，在 `fix_list` 中给出合并去重后的逐条返工清单（每条含文件位置、问题与修复要求），清单末尾附「验证命令」一节，列出返工后必须执行的命令（以上方验证命令为基础，按需补充）；汇报 `summary` 必须与 `fix_list` 全文一致（它会作为返工步骤唯一的输入）；
+        - 若全部问题经核查属于误报或非阻塞建议：选择 outcome `approved`，`fix_list` 填「无」，并在 `summary` 中说明理由。
     inputs:
       request: ~
-      codex_verdict: "{{ steps.t3_review_codex.outputs.verdict }}"
-      codex_findings: "{{ steps.t3_review_codex.outputs.findings }}"
-      neon_verdict: "{{ steps.t3_review_neon.outputs.verdict }}"
-      neon_findings: "{{ steps.t3_review_neon.outputs.findings }}"
+      verification_commands: ~
+      verdict_a: "{{ steps.t3_review_frontend_codex.outputs.verdict }}"
+      findings_a: "{{ steps.t3_review_frontend_codex.outputs.findings }}"
+      verdict_b: "{{ steps.t3_review_frontend_neon.outputs.verdict }}"
+      findings_b: "{{ steps.t3_review_frontend_neon.outputs.findings }}"
+    outputs: &triage_outputs
+      fix_list: { type: string, description: 合并去重后的逐条返工清单（含文件位置、修复要求与验证命令）；approved 时填「无」 }
     outcomes: [approved, changes_requested]
     on:
-      changes_requested: { goto: t2_implement, max_loops: 3 }
+      changes_requested: { goto: t2_fix_frontend, max_loops: 3 }
+
+  - id: t3_triage_backend
+    title: Tier 3c · 后端/数据/并发难点线 · 审查意见分诊（Opus + Neon）
+    needs: [t3_verdict]
+    when: { steps.t1_finalize_plan.outputs.lane: backend_hard }
+    role:
+      name: planner_neon
+      prompt: |
+        【任务目标】
+        {{ inputs.request }}
+
+        【分线】backend_hard：Tier 2 由 Codex 编码，本轮两位审查者为 Opus 5.5（reviewer_opus）与 Neon（reviewer_neon）。
+
+        【Opus 5.5 审查结果】
+        结论：{{ inputs.verdict_a }}
+        意见：
+        {{ inputs.findings_a }}
+
+        【Neon 审查结果】
+        结论：{{ inputs.verdict_b }}
+        意见：
+        {{ inputs.findings_b }}
+
+        【必须执行的验证命令】
+        {{ inputs.verification_commands }}
+
+        请核实 Opus 5.5 与 Neon 两份审查意见（只读不改文件，可看 `git diff`）：
+        - 若存在真实 Bug、回归、漏测或未满足约束：选择 outcome `changes_requested`，在 `fix_list` 中给出合并去重后的逐条返工清单（每条含文件位置、问题与修复要求），清单末尾附「验证命令」一节，列出返工后必须执行的命令（以上方验证命令为基础，按需补充）；汇报 `summary` 必须与 `fix_list` 全文一致（它会作为返工步骤唯一的输入）；
+        - 若全部问题经核查属于误报或非阻塞建议：选择 outcome `approved`，`fix_list` 填「无」，并在 `summary` 中说明理由。
+    inputs:
+      request: ~
+      verification_commands: ~
+      verdict_a: "{{ steps.t3_review_backend_opus.outputs.verdict }}"
+      findings_a: "{{ steps.t3_review_backend_opus.outputs.findings }}"
+      verdict_b: "{{ steps.t3_review_backend_neon.outputs.verdict }}"
+      findings_b: "{{ steps.t3_review_backend_neon.outputs.findings }}"
+    outputs: *triage_outputs
+    outcomes: [approved, changes_requested]
+    on:
+      changes_requested: { goto: t2_fix_backend, max_loops: 3 }
+
+  - id: t3_triage_routine
+    title: Tier 3c · 常规线 · 审查意见分诊（Codex + Opus）
+    needs: [t3_verdict]
+    when: { steps.t1_finalize_plan.outputs.lane: routine }
+    role:
+      name: planner_neon
+      prompt: |
+        【任务目标】
+        {{ inputs.request }}
+
+        【分线】routine：Tier 2 由 Neon 编码，本轮两位审查者为 Codex（reviewer_codex）与 Opus 5.5（reviewer_opus）。
+
+        【Codex 审查结果】
+        结论：{{ inputs.verdict_a }}
+        意见：
+        {{ inputs.findings_a }}
+
+        【Opus 5.5 审查结果】
+        结论：{{ inputs.verdict_b }}
+        意见：
+        {{ inputs.findings_b }}
+
+        【必须执行的验证命令】
+        {{ inputs.verification_commands }}
+
+        请核实 Codex 与 Opus 5.5 两份审查意见（只读不改文件，可看 `git diff`）：
+        - 若存在真实 Bug、回归、漏测或未满足约束：选择 outcome `changes_requested`，在 `fix_list` 中给出合并去重后的逐条返工清单（每条含文件位置、问题与修复要求），清单末尾附「验证命令」一节，列出返工后必须执行的命令（以上方验证命令为基础，按需补充）；汇报 `summary` 必须与 `fix_list` 全文一致（它会作为返工步骤唯一的输入）；
+        - 若全部问题经核查属于误报或非阻塞建议：选择 outcome `approved`，`fix_list` 填「无」，并在 `summary` 中说明理由。
+    inputs:
+      request: ~
+      verification_commands: ~
+      verdict_a: "{{ steps.t3_review_routine_codex.outputs.verdict }}"
+      findings_a: "{{ steps.t3_review_routine_codex.outputs.findings }}"
+      verdict_b: "{{ steps.t3_review_routine_opus.outputs.verdict }}"
+      findings_b: "{{ steps.t3_review_routine_opus.outputs.findings }}"
+    outputs: *triage_outputs
+    outcomes: [approved, changes_requested]
+    on:
+      changes_requested: { goto: t2_fix_routine, max_loops: 3 }
