@@ -1,0 +1,235 @@
+title: 快速流程 quick（Opus 方案 → Neon 编码 → Astra 单审）
+description: 适用于原因清楚、只动一侧（前端或后端/数据之一）、不改对外接口、数据格式与依赖的小活；拿不准、跨两侧或要改接口/格式/依赖的走 t123。流程：Opus 5.5 High 写简短方案（只读；判断不适用时直接结束并建议改走 t123）→ Neon XHigh 编码与自测 → 脚本机械扫描绕过式写法 → Astra High 只读审查 → 打回时由 Neon 定点返工，最多 2 轮；第 2 轮返工后仍不过就不再自动返工，以 use_t123 结束并建议改走 t123（审查仍打回时由 loop-limit 人工闸门兜底）。不用 Fable。根因优先、禁止捷径的要求与 t123 一致；审查以是否达到方案目标与验收标准为准。编码与返工每步时限 2 小时。
+
+inputs:
+  request:
+    type: string
+    required: true
+    description: 开发需求或 Bug 描述（应为原因清楚、只动一侧、不改接口/数据格式/依赖的小活）
+  constraints:
+    type: string
+    default: ""
+    description: 可选的边界约束、验收标准或必须执行的测试命令
+
+# use_t123：方案步骤判断不适用 quick（原因见输出 t123_advice），或审查判断返工用完 / 超出 quick 范围（原因见 review_findings 开头），直接结束并建议改走 t123。
+outcomes: [success, use_t123]
+
+# 模板不支持条件取值，未运行步骤的引用会渲染为 (none)。读 summary / changed_files / test_report 时
+# 从左往右取第一个既不是 (none)、也不是「无返工清单，本轮未改动」的值：「返工」→「首次实现」。
+outputs:
+  t123_advice:
+    type: string
+    value: "{{ steps.q1_plan.outputs.t123_advice }}"
+  fix_type:
+    type: string
+    value: "{{ steps.q1_plan.outputs.fix_type }}"
+  root_cause:
+    type: string
+    value: "{{ steps.q1_plan.outputs.root_cause }}"
+  summary:
+    type: string
+    value: "返工：{{ steps.q2_fix.outputs.summary }}｜首次实现：{{ steps.q2_impl.outputs.summary }}"
+  changed_files:
+    type: string
+    value: "返工：{{ steps.q2_fix.outputs.changed_files }}｜首次实现：{{ steps.q2_impl.outputs.changed_files }}"
+  test_report:
+    type: string
+    value: "返工：{{ steps.q2_fix.outputs.test_report }}｜首次实现：{{ steps.q2_impl.outputs.test_report }}"
+  review_findings:
+    type: string
+    value: "{{ steps.q3_review.outputs.findings }}"
+
+steps:
+  # ------------------------------------------------------------------ 方案（Opus 5.5，只读）
+  - id: q1_plan
+    title: quick · Opus 5.5 简短方案与适用性判断
+    role:
+      name: planner_quick
+      prompt: |
+        【任务目标】
+        {{ inputs.request }}
+
+        【补充约束与验收标准】
+        {{ inputs.constraints }}
+
+        请只读调研当前仓库代码（严禁改文件），先判断这件事是否适用 quick 流程。
+        quick 只做同时满足以下条件的小活：
+        - 原因清楚：能指出根因所在的代码或内容位置；
+        - 只动一侧：前端，或后端/数据之一；
+        - 不改对外接口、数据格式与依赖。
+        拿不准、跨两侧、要改接口/数据格式/依赖、或根因需要深挖的：报 outcome `use_t123`，在 `t123_advice` 中写「建议改走 t123」及具体理由，其余输出填「不适用」，不要硬做。
+
+        适用时报 outcome `go`，`t123_advice` 填「无」，并输出：
+        1. `root_cause`：现象 → 直接原因 → 根因，每一环附证据（代码位置、复现命令及其输出），推测的环节标「未证实」；复现方式（新功能写「不适用」并说明真正要解决的问题）；同一根因在仓库里还影响哪些位置。
+        2. `fix_type`：root_fix 直接消除根因；workaround 只治标，必须在方案开头写明为什么不根治、根治方案是什么、遗留什么风险，没有充分理由不得选。
+        3. `final_plan`：写给 Neon 照着做的任务书，写细但保持简短：
+           - 逐文件列出改动点：文件路径、要改的函数/组件/样式/内容、改成什么样；新增文件写明路径与职责；
+           - 按顺序列出实施步骤，每一步写明验收命令与预期结果；
+           - 所有设计决定都定死（命名、数据结构、文案、边界与错误处理），不留需要实现者揣测或二选一的地方；
+           - 写明目标与验收标准（审查以此为准）；
+           - 照录禁止捷径要求：不得吞掉异常；不得为了让测试通过而修改、删除、跳过测试或放宽断言；不得针对特定输入写死结果；不得使用 `@ts-ignore` / `as any` / `# type: ignore` / 关闭 lint；不得用 sleep / retry 掩盖竞态；不得加判空掩盖本不该出现的空值；确需使用时须在汇报中逐条说明理由。
+           改动范围由根因决定：不做无关重构，但根因需要的改动不能为了缩小 diff 而省略。
+        4. `verification_commands`：必须执行的测试与检查命令，应包含能复现原问题的测试（修复前失败，修复后通过）。
+    inputs: [request, constraints]
+    outputs:
+      final_plan: { type: string, description: 写给 Neon 的细化任务书（逐文件改动点、按序步骤与验收命令、目标与验收标准、禁止捷径）；不适用时填「不适用」 }
+      verification_commands: { type: string, description: 必须执行的测试与检查命令（含修复前失败、修复后通过的复现测试） }
+      root_cause: { type: string, description: 根因分析：因果链与证据、复现方式、同一根因的其他影响位置 }
+      fix_type: { type: enum, values: [root_fix, workaround], description: root_fix 直接消除根因；workaround 只治标，final_plan 开头须写明理由、根治方案与遗留风险 }
+      t123_advice: { type: string, description: 不适用 quick 时写「建议改走 t123」及理由；适用时填「无」 }
+    outcomes: [go, use_t123]
+    on:
+      use_t123: { end: use_t123 }
+
+  # ------------------------------------------------------------------ 编码（Neon）
+  # 会改文件的步骤用 needs 串成一条链：impl → fix → scan → review。
+  - id: q2_impl
+    title: quick · Neon 编码与自测
+    needs: [q1_plan]
+    role:
+      name: implementer_routine
+      prompt: |
+        【任务目标】
+        {{ inputs.request }}
+
+        【补充约束】
+        {{ inputs.constraints }}
+
+        【Opus 5.5 方案（任务书）】
+        {{ inputs.final_plan }}
+
+        【根因】
+        {{ inputs.root_cause }}
+
+        【修复性质】{{ inputs.fix_type }}（root_fix 根治 / workaround 治标，理由见方案开头）
+
+        【必须执行的验证命令】
+        {{ inputs.verification_commands }}
+
+        这是 quick 流程（不是 t123）：你负责首次实现与之后的定点返工，由 Astra 单独审查，没有分诊，也不会升级给 Fable；角色说明中关于 t123 分线与双审的部分在这里不适用。
+        请按方案完成代码实现并运行全部验证命令，如实汇报 `summary`、`changed_files` 与 `test_report`。
+        - 本步骤时限 2 小时，到 90 分钟时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+        - 全部验证命令通过后，在当前分支执行 `git commit` 提交本轮全部改动（中文提交信息，说明改了什么、为什么），并在 `summary` 里写明提交号；不要推送、不要开 PR（由 bot 收尾）。验证没有全部通过时，同样把已完成部分提交，并在 `summary` 写明未通过的命令与原因。
+        - 改动要消除上面的根因，不能只让现象消失；先写能复现问题的测试，确认它在修复前失败。
+        - 若实现中发现根因判断有误，或改动必须跨到另一侧、改接口/数据格式/依赖：不要另找办法绕过去。停止扩大改动，在 `summary` 开头写「根因存疑：」或「超出 quick 范围：」并附证据，交给审查决定。
+        - 凡是用到角色说明里「禁止的捷径」的地方，都要在 `summary` 中逐条说明理由。
+    inputs: [request, constraints, final_plan, root_cause, fix_type, verification_commands]
+    outputs: &impl_outputs
+      summary: { type: string, description: 本轮改动摘要 }
+      changed_files: { type: string, description: 修改或新增的文件列表 }
+      test_report: { type: string, description: 实际执行的测试命令与结果 }
+    retries: 1
+    timeout: 2h
+
+  # 首轮 loop = 0 被跳过；q3_review 打回时 goto 本步，loop 为 1、2 时运行（max_loops 2）。
+  - id: q2_fix
+    title: quick · Neon 定点返工（最多 2 轮）
+    needs: [q2_impl]
+    when: { loop: ">=1" }
+    role:
+      name: implementer_routine
+      prompt: |
+        【任务目标（仅作背景，不要据此重新实现）】
+        {{ inputs.request }}
+
+        【补充约束】
+        {{ inputs.constraints }}
+
+        【方案中的验证命令】
+        {{ inputs.verification_commands }}
+
+        【根因】
+        {{ inputs.root_cause }}
+
+        这是 quick 流程中 Astra 审查打回后的第 {{ loop }} 轮定点返工（最多 2 轮），由首次实现时的 Neon 执行。
+        返工清单（Astra 审查给出的 fix_list，末尾附返工后必须执行的验证命令）见下方「Feedback to address」。
+        若下方没有「Feedback to address」，说明本轮没有返工清单：不要改任何文件，直接汇报 summary「无返工清单，本轮未改动」、changed_files「无」、test_report「未执行（无返工）」。
+
+        硬性要求：
+        - 本步骤时限 2 小时，到 90 分钟时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+        - 全部验证命令通过后，在当前分支执行 `git commit` 提交本轮返工的全部改动（中文提交信息，说明改了什么、为什么），并在 `summary` 里写明提交号；不要推送、不要开 PR（由 bot 收尾）。验证没有全部通过时，同样把已完成部分提交，并在 `summary` 写明未通过的命令与原因。
+        - 只改清单列出的问题，只看清单涉及的文件和 git diff，不要重新通读仓库，不要顺手重构。
+        - 先自己执行 `git diff $(git merge-base HEAD origin/main)`（之前轮次的改动已提交，单用 `git diff` 看不到；需要时加 `git status` / `--stat`）查看当前改动，再逐条修复清单。
+        - 修的是问题本身，不是让审查意见「看起来已处理」：不许为了消掉审查意见而删测试、放宽断言、吞异常或关闭检查。
+        - 若某条清单项说明根因有误、或需要超出 quick 范围的改动才能真正解决：这一条不要硬打补丁，在 `summary` 开头写「根因存疑：」或「超出 quick 范围：」并附证据。
+        - 修完后运行清单末尾的验证命令（清单未列出时用上方验证命令）；与改动相关的测试必须重跑，严禁伪造或跳过测试结果。
+        - 汇报 `summary`（逐条说明清单每一项如何处理）、`changed_files`（本轮返工修改的文件）与 `test_report`（实际执行的命令与结果）。
+    inputs: [request, constraints, root_cause, verification_commands]
+    outputs: *impl_outputs
+    retries: 1
+    timeout: 2h
+
+  # ------------------------------------------------------------------ 捷径扫描（脚本步骤，与 t123 共用）
+  # 每轮实现或返工之后、审查之前都会重跑（返工的 goto 会重置其后的全部步骤）。
+  - id: q2_shortcut_scan
+    title: 捷径扫描 · 机械检查 diff 中的绕过式写法
+    needs: [q2_fix]
+    script: { run: scan_shortcuts.py }
+    outputs:
+      scan_report: { type: string, description: 新增代码中的疑似绕过式写法与被删除的测试断言 }
+    timeout: 5m
+
+  # ------------------------------------------------------------------ 审查（Astra，只读）
+  # 本步没有 when，读不到 q2_fix（带 when）的汇报；返工内容以 git diff 为准。
+  # 打回 goto q2_fix，max_loops 2。第 2 轮返工后的审查（loop 2）仍不过时报 use_t123 直接结束并建议改走 t123；
+  # 万一仍报 changes_requested，超过 max_loops 会打开 loop-limit 人工闸门，同样不再自动返工。
+  - id: q3_review
+    title: quick · Astra 审查
+    needs: [q2_shortcut_scan]
+    role:
+      name: reviewer_codex
+      prompt: |
+        【任务目标】
+        {{ inputs.request }}
+
+        【补充约束】
+        {{ inputs.constraints }}
+
+        【Opus 5.5 方案（任务书）】
+        {{ inputs.final_plan }}
+
+        【必须执行的验证命令】
+        {{ inputs.verification_commands }}
+
+        【根因】
+        {{ inputs.root_cause }}
+
+        【修复性质】{{ inputs.fix_type }}（root_fix 根治 / workaround 治标）
+
+        【Neon 首次实现的汇报】
+        {{ inputs.t2_report }}
+
+        【捷径扫描结果（脚本自动生成）】
+        {{ inputs.scan_report }}
+
+        这是 quick 流程（不是 t123）：你是唯一的审查官，没有分诊步骤，你给出的 outcome 直接决定流程走向。这是第 {{ loop }} 次审查（0 表示首次实现后的第一次审查；最多自动返工 2 轮）。
+        审查范围以相对基线的全部改动为准：`git diff $(git merge-base HEAD origin/main)`（含已提交与未提交），提交记录看 `git log --oneline origin/main..HEAD`；之前若有返工轮次，返工内容同样体现在 diff 中（读不到返工步骤的汇报，请自行运行验证命令核实测试结果）。
+        实现与返工都要求把改动提交到当前分支：先运行 `git status --porcelain`，若有与本任务相关的未提交或未跟踪改动，工作区有未提交改动不能算完成，按阻塞问题处理（`fix_list` 列出需提交的文件）。
+        请只读检查 diff 与相关代码（严禁改文件），按你的角色重点审查。评判以是否达到方案（任务书）的目标和验收标准为准：做法和任务书设想不同不算错；达不到目标或违反硬约束才算问题。
+        必须做以下检查，并在 `findings` 中单列「根因检查」一节写出结论：
+        1. 改动是否真的消除了上面的根因：顺着因果链确认根因那一环被改掉了，而不只是现象消失、测试变绿；
+        2. 捷径扫描的每一处命中：是正当用法，还是在掩盖问题，并说明依据；
+        3. 有没有扫描抓不到的绕过：写死特定输入、绕开真实调用路径、改测试迁就实现、加判空掩盖本不该出现的空值等。
+        fix_type 为 root_fix 而改动实际只治标，或治标之处没有在方案中说明理由：按阻塞问题处理。
+        若实现汇报了「根因存疑」或「超出 quick 范围」，核实其证据并在 findings 中给出判断；证据成立时不要再要求返工硬补，报 `use_t123`。
+
+        给出 outcome：
+        - `approved`：无阻塞问题（轻微风格建议不算），`fix_list` 填「无」；
+        - `changes_requested`：（仅 loop 为 0 或 1 时）存在真实缺陷、回归、关键漏测、未达目标或违反硬约束。`fix_list` 写合并去重后的逐条返工清单（每条含文件位置、问题与修复要求），末尾附「验证命令」一节；它会原样作为 Neon 返工的唯一输入。
+        - `use_t123`：不再自动返工，流程直接结束，`findings` 开头写「建议改走 t123：」及理由，`fix_list` 写剩余未解决的问题。以下情况报它：loop 为 2（第 2 轮返工后的审查，自动返工已用完）仍有阻塞问题；或根因判断有误；或问题超出 quick 范围（跨两侧、要改接口/数据格式/依赖）。
+    inputs:
+      request: ~
+      constraints: ~
+      final_plan: ~
+      verification_commands: ~
+      root_cause: ~
+      fix_type: ~
+      scan_report: "{{ steps.q2_shortcut_scan.outputs.scan_report }}"
+      t2_report: "摘要：{{ steps.q2_impl.outputs.summary }}\n改动文件：{{ steps.q2_impl.outputs.changed_files }}\n测试报告：{{ steps.q2_impl.outputs.test_report }}\n（以上只代表首次实现；之后的返工同样体现在 git diff 中）"
+    outputs:
+      findings: { type: string, description: 具体问题列表或确认通过说明（含「根因检查」一节；报 use_t123 时开头写「建议改走 t123：」及理由） }
+      fix_list: { type: string, description: 合并去重后的逐条返工清单（含文件位置、修复要求与验证命令）；approved 时填「无」 }
+    outcomes: [approved, changes_requested, use_t123]
+    on:
+      changes_requested: { goto: q2_fix, max_loops: 2 }
+      use_t123: { end: use_t123 }
