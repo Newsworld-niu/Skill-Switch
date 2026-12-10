@@ -1,5 +1,5 @@
 title: 软件开发三层流水线 (T1 三方确认 / T2 四线分流 / T3)
-description: Tier 1 三方确认定案（Fable High 草拟 → Astra High（后端可行性）∥ Opus 5.5 High（前端与交互）并行独立评估 → Fable 融合定稿为可照做的任务书并判定 lane）→ Tier 2 按 lane 四线分流编码（frontend_hard → Opus 5.5 High；backend_hard → Astra High；routine → Neon XHigh；complex（跨前后端、架构级、疑难 bug）→ Fable High）→ Tier 3 按 lane 避开自审的双模型并行审查（frontend_hard：Astra ∥ Neon；backend_hard：Opus ∥ Neon；routine：Opus ∥ Astra；complex：Astra ∥ Opus；Fable 不参与审查）→ 由 Opus 5.5 High 分诊，打回时前两轮由本线原模型定点返工，第 3 轮返工起交给 Fable 接手（审查组合不变）；自动返工最多 4 轮（本线原模型 2 轮 + Fable 2 轮；complex 线 Fable 3 轮），再打回时打开 loop-limit 人工闸门。Fable 只负责出方案（T1 草拟与定稿）、complex 线编码与第 3 轮起的升级返工，后备是 Opus 5.5 XHigh。全程以根因为中心：T1 必须给出三方核验的根因与修复性质（根治 / 治标），T2 之后由脚本机械扫描绕过式写法，T3 必查治本还是治标，根因判断有误时退回 T1 重新定案。
+description: Tier 1 三方确认定案（Fable High 草拟 → Astra High（后端可行性）∥ Opus 5.5 High（前端与交互）并行独立评估 → Fable 融合定稿为任务书并判定 lane；写给 Astra / Neon 的任务书写细到逐文件改动点，写给 Opus / Fable 的只写目标、根因、硬约束与验收标准）→ Tier 2 按 lane 四线分流编码，分线看主要难点、不看文件类型（frontend_hard：前端交互、布局、视觉 → Opus 5.5 High；backend_hard：代码逻辑、数据结构或迁移、接口/契约、并发 → Astra High；routine：自然语言内容（讲解、例句、解析、文案、翻译，即使存成 JSON 等数据文件）及其余常规改动 → Neon XHigh；complex：跨前后端、架构级、疑难 bug → Fable High；任务书可预设 lane）→ Tier 3 按 lane 避开自审的双模型并行审查（frontend_hard：Astra ∥ Neon；backend_hard：Opus ∥ Neon；routine：Opus ∥ Astra；complex：Astra ∥ Opus；Fable 不参与审查）→ 由 Opus 5.5 High 分诊，打回时前两轮由本线原模型定点返工，第 3 轮返工起交给 Fable 接手（审查组合不变）；自动返工最多 4 轮（本线原模型 2 轮 + Fable 2 轮；complex 线 Fable 3 轮），再打回时打开 loop-limit 人工闸门；判错线时由第 3 轮起接手的 Fable 兜底。Fable 只负责出方案（T1 草拟与定稿）、complex 线编码与第 3 轮起的升级返工，后备是 Opus 5.5 XHigh。全程以根因为中心：T1 必须给出三方核验的根因与修复性质（根治 / 治标），T2 之后由脚本机械扫描绕过式写法，T3 必查治本还是治标，并以是否达到任务书目标与验收标准为准（做法与任务书设想不同不算错），根因判断有误时退回 T1 重新定案。T2 每步时限 2 小时。原因清楚、只动一侧、不改接口/数据格式/依赖的小活可改走 quick 流程。
 
 inputs:
   request:
@@ -66,7 +66,7 @@ steps:
         【补充约束与验收标准】
         {{ inputs.constraints }}
 
-        请只读调研当前仓库代码，草拟完整技术方案（含拟修改文件、核心设计、边界情况与验证命令），并初步判断主要难点落在前端、后端/数据/并发、跨前后端或架构级（含疑难 bug），还是属于常规改动。
+        请只读调研当前仓库代码，草拟完整技术方案（含拟修改文件、核心设计、边界情况与验证命令），并初步判断主要难点在哪里（看难点，不看文件类型）：前端交互、布局、视觉；代码逻辑、数据结构或迁移、接口/契约、并发；自然语言内容（讲解、例句、解析、文案、翻译，即使存成 JSON 等数据文件）；跨前后端、架构级或疑难 bug；还是难点不突出的常规改动。若任务书（任务目标或补充约束）预设了 lane，照录并说明是否合理。
 
         写方案之前先做根因分析，单独写进 `draft_root_cause`：
         - 因果链：现象 → 直接原因 → 根因，每一环附证据（代码位置、日志、复现命令及其输出），推测的环节标「未证实」；
@@ -159,10 +159,18 @@ steps:
 
         请综合 Fable、Astra、Opus 三方意见，逐条吸收有效建议、消解分歧，输出可直接交给 Tier 2 执行的三方确认最终实施方案与精确验证命令（严禁改文件）。
 
-        `final_plan` 必须写成 Tier 2 实现者（尤其是 Astra）拿到就能照着做的清晰任务书：
-        - 逐文件列出改动点：文件路径、要改的函数/组件/样式、改成什么样；新增文件写明路径与职责；
-        - 按顺序列出实施步骤，每一步写明验收命令与预期结果；
-        - 所有设计决定都在方案中定死（命名、数据结构、接口形状、状态归属、边界与错误处理方式、界面文案与交互细节），不留需要实现者自行揣测或二选一的地方；确实无法事先确定的，写明判断标准和默认取值。
+        `final_plan` 是交给 Tier 2 实现者的任务书，写法按下面判定的 lane（即由哪个模型编码）决定：
+        - lane 为 `routine`（Neon 编码）或 `backend_hard`（Astra 编码）→ 写细：
+          - 逐文件列出改动点：文件路径、要改的函数/组件/样式、改成什么样；新增文件写明路径与职责；
+          - 按顺序列出实施步骤，每一步写明验收命令与预期结果；
+          - 所有设计决定都在方案中定死（命名、数据结构、接口形状、状态归属、边界与错误处理方式、界面文案与交互细节），不留需要实现者自行揣测或二选一的地方；确实无法事先确定的，写明判断标准和默认取值。
+        - lane 为 `frontend_hard`（Opus 5.5 编码）或 `complex`（Fable 编码）→ 写目标式任务书，只写：
+          - 目标：做完后应达到的效果；
+          - 原因：根因（为什么要改，问题出在哪一环）；
+          - 硬约束：不能碰的接口、数据格式、依赖、既有行为与仓库规范等；
+          - 验收标准：可执行的验收命令与预期结果；
+          - 禁止捷径：照录以下要求——不得吞掉异常；不得为了让测试通过而修改、删除、跳过测试或放宽断言；不得针对特定输入写死结果；不得使用 `@ts-ignore` / `as any` / `# type: ignore` / 关闭 lint；不得用 sleep / retry 掩盖竞态；不得加判空掩盖本不该出现的空值；确需使用时须在汇报中逐条说明理由。
+          不规定具体做法（不逐文件列改动点、不定死实现细节），做法由实现模型自行决定。
 
         根因以三方核验后的结论为准，写进 `root_cause`（因果链与证据、复现方式、同一根因的其他影响位置）；三方对根因有分歧时，以证据更完整的一方为准，并写明另一方的观点。
         同时给出 `fix_type`：
@@ -170,20 +178,22 @@ steps:
         - `workaround`：只治标。必须在 `final_plan` 开头写明为什么不根治、根治方案是什么、遗留什么风险。没有充分理由时不得选 workaround。
         验证命令中应包含能复现原问题的测试：修复前失败，修复后通过。
 
-        同时给出 `lane`（决定 Tier 2 由谁编码、Tier 3 由谁审查），判定标准：
-        - `complex`：跨前后端（前后端都有实质难点且相互耦合）、架构级改动（模块边界、核心数据流或核心抽象要调整）、疑难 bug（根因跨层、难以稳定复现、或此前定位反复失败）→ Tier 2 由 Fable High 编码（返工也由 Fable），Tier 3 由 Astra + Opus 审查；
-        - `frontend_hard`：主要难点在前端（复杂交互与状态管理、组件架构、渲染/样式/布局、视觉与体验、浏览器兼容、前端性能等）→ Tier 2 由 Opus 5.5 High 编码，Tier 3 由 Astra + Neon 审查；
-        - `backend_hard`：主要难点在后端、数据或并发（服务端逻辑、API/契约、数据库与迁移、数据处理与一致性、并发/异步/竞态、性能与资源）→ Tier 2 由 Astra High 编码，Tier 3 由 Opus + Neon 审查；
-        - `routine`：其余常规改动（难点不突出的小功能、Bug 修复、配置、文档、脚本、简单重构等）→ Tier 2 由 Neon XHigh 编码，Tier 3 由 Opus + Astra 审查。
-        frontend_hard / backend_hard / routine 三条线打回返工时，前两轮由本线原模型返工，第 3 轮返工起由 Fable 接手，审查组合不变。四条线的审查结果都由 Opus 5.5 分诊。
-        改动同时涉及前后端、但难点明显集中在一侧时，按主要难点（最容易出错、最需要强模型把关的部分）归线；只有两侧难点相当且相互耦合时才选 complex。只能选一个值，并在方案开头用一句话说明判定理由。
+        同时给出 `lane`（决定 Tier 2 由谁编码、Tier 3 由谁审查）。分线看「最容易出错、最需要强模型把关的难点是什么」，不看改动落在哪类文件；以下是判断原则，不是文件路径到 lane 的映射：
+        - 难点在自然语言内容（讲解、例句、解析、文案、翻译等；即使这些内容存成 JSON 等数据文件，也按内容算，不算数据处理）→ `routine`（Neon XHigh 编码，Tier 3 由 Opus + Astra 审查）；难点不突出的常规改动（小功能、Bug 修复、配置、文档、脚本、简单重构等）同样归 `routine`；
+        - 难点在代码逻辑、数据结构或迁移、接口/契约、并发（含异步与竞态）→ `backend_hard`（Astra High 编码，Tier 3 由 Opus + Neon 审查）；
+        - 难点在前端交互、布局、视觉（含状态管理、组件架构、渲染与样式、浏览器兼容、前端性能）→ `frontend_hard`（Opus 5.5 High 编码，Tier 3 由 Astra + Neon 审查）；
+        - 跨前后端（两侧都有实质难点且相互耦合）、架构级改动（模块边界、核心数据流或核心抽象要调整）、疑难 bug（根因跨层、难以稳定复现、或此前定位反复失败）→ `complex`（Fable High 编码，返工也由 Fable，Tier 3 由 Astra + Opus 审查）。
+        几样难点都有时，按主要难点归线；只有两侧难点相当且相互耦合时才选 complex。
+        任务书（任务目标或补充约束）若已预设 lane，按预设执行；只有预设明显不合理时才改，并在方案开头写明为什么改。
+        只能选一个值；无论是否预设，`final_plan` 开头第一句必须写明 lane 判定理由（主要难点是什么、为什么归这条线）。
+        frontend_hard / backend_hard / routine 三条线打回返工时，前两轮由本线原模型返工，第 3 轮返工起由 Fable 接手，审查组合不变——万一判错线，由接手的 Fable 兜底。四条线的审查结果都由 Opus 5.5 分诊。
     inputs: [request, constraints, draft_plan, draft_root_cause, critique_codex, critique_opus]
     outputs:
-      final_plan: { type: string, description: 三方确认的最终任务书（开头一句说明 lane 判定理由；逐文件改动点、按序步骤与验收命令，设计决定全部定死） }
+      final_plan: { type: string, description: 三方确认的最终任务书（开头第一句写明 lane 判定理由）；routine / backend_hard 写细：逐文件改动点、按序步骤与验收命令，设计决定全部定死；frontend_hard / complex 写目标式：只写目标、根因、硬约束、验收标准与禁止捷径，不规定具体做法 }
       verification_commands: { type: string, description: 必须执行的测试与检查命令（含修复前失败、修复后通过的复现测试） }
       root_cause: { type: string, description: 三方核验后的根因：因果链与证据、复现方式、同一根因的其他影响位置 }
       fix_type: { type: enum, values: [root_fix, workaround], description: root_fix 直接消除根因；workaround 只治标，final_plan 开头须写明理由、根治方案与遗留风险 }
-      lane: { type: enum, values: [frontend_hard, backend_hard, routine, complex], description: Tier 2/3 分线：前端难点重 frontend_hard；后端/数据/并发难点重 backend_hard；跨前后端、架构级或疑难 bug 选 complex；其余 routine }
+      lane: { type: enum, values: [frontend_hard, backend_hard, routine, complex], description: Tier 2/3 分线，看主要难点不看文件类型（任务书预设了就按预设，明显不合理时写明理由再改）：前端交互、布局、视觉 → frontend_hard；代码逻辑、数据结构或迁移、接口/契约、并发 → backend_hard；自然语言内容（讲解、例句、解析、文案、翻译，即使存成 JSON 等数据文件）及其余常规改动 → routine；跨前后端、架构级或疑难 bug → complex }
 
   - id: plan_gate
     title: 方案人工确认（可选）
@@ -191,10 +201,11 @@ steps:
     when: { approve_plan: true }
     gate:
       question: |
-        Tier 1 三方（Fable + Astra + Opus 5.5）方案已定稿，判定 lane = {{ steps.t1_finalize_plan.outputs.lane }}。
+        Tier 1 三方（Fable + Astra + Opus 5.5）方案已定稿，判定 lane = {{ steps.t1_finalize_plan.outputs.lane }}（判定理由见方案开头；分线看主要难点，不看文件类型）。
+        任务书写法随 lane：routine / backend_hard 写细到逐文件改动点；frontend_hard / complex 只写目标、根因、硬约束与验收标准。
         确认后按 lane 交由 Tier 2 动工：frontend_hard → Opus 5.5 High；backend_hard → Astra High；routine → Neon XHigh；complex → Fable High。
         Tier 3 审查避开编码模型（Fable 不参与审查）：frontend_hard → Astra + Neon；backend_hard → Opus + Neon；routine → Opus + Astra；complex → Astra + Opus；审查结果由 Opus 5.5 分诊。
-        前三条线第 3 轮返工起由 Fable 接手，审查组合不变。
+        前三条线第 3 轮返工起由 Fable 接手（判错线时由它兜底），审查组合不变。若 lane 判得不对，选「退回重规划」并在意见里写明应走哪条线。
 
         修复性质 fix_type = {{ steps.t1_finalize_plan.outputs.fix_type }}（root_fix 根治 / workaround 治标）。
 
@@ -240,8 +251,11 @@ steps:
         {{ inputs.verification_commands }}
 
         请按定稿方案完成代码实现并运行全部验证命令，如实汇报 `summary`、`changed_files` 与 `test_report`。
+        - 若定稿方案是目标式任务书（只写目标、根因、硬约束与验收标准），做法由你决定，但必须达到目标、满足全部硬约束并通过验收标准。
+        - 本步骤时限 2 小时，到 90 分钟时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+        - 全部验证命令通过后，在当前分支执行 `git commit` 提交本轮全部改动（中文提交信息，说明改了什么、为什么），并在 `summary` 里写明提交号；不要推送、不要开 PR（由 bot 收尾）。验证没有全部通过时，同样把已完成部分提交，并在 `summary` 写明未通过的命令与原因。
         - 改动要消除上面的根因，不能只让现象消失；先写能复现问题的测试，确认它在修复前失败。
-        - 若工作区已有之前轮次的改动（`git diff` 非空，例如方案被退回重规划后），先对照新方案处理旧改动，不要在上面叠加。
+        - 若分支上已有之前轮次的改动（`git diff $(git merge-base HEAD origin/main)` 非空，含已提交的，例如方案被退回重规划后），先对照新方案处理旧改动，不要在上面叠加。
         - 若实现中发现根因判断有误（证据与方案矛盾，或按方案改完问题仍在）：不要另找办法绕过去。停止扩大改动，在 `summary` 开头写「根因存疑：」并附证据，交给 Tier 3 分诊决定是否退回 Tier 1。
         - 凡是用到角色说明里「禁止的捷径」的地方，都要在 `summary` 中逐条说明理由。
     inputs: [request, constraints, final_plan, root_cause, fix_type, verification_commands]
@@ -250,7 +264,7 @@ steps:
       changed_files: { type: string, description: 修改或新增的文件列表 }
       test_report: { type: string, description: 实际执行的测试命令与结果 }
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   - id: t2_impl_backend
     title: Tier 2 · 后端/数据/并发难点线 · Astra 编码与自测
@@ -262,7 +276,7 @@ steps:
     inputs: [request, constraints, final_plan, root_cause, fix_type, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   - id: t2_impl_routine
     title: Tier 2 · 常规线 · Neon 编码与自测
@@ -274,7 +288,7 @@ steps:
     inputs: [request, constraints, final_plan, root_cause, fix_type, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   - id: t2_impl_complex
     title: Tier 2 · 复杂线（跨前后端/架构级/疑难 bug） · Fable 编码与自测
@@ -286,7 +300,7 @@ steps:
     inputs: [request, constraints, final_plan, root_cause, fix_type, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   # ------------------------------------------------------------------ Tier 2：定点返工（由同线 t3_triage_<lane> 的 goto 进入）
   # 首轮 loop = 0 被跳过；第 1 组分诊 t3_triage_<lane>（loop 0–1）打回时 goto 本线 fix，fix 的 loop 为 1 或 2 时运行（模型与本线首次实现相同）。
@@ -317,8 +331,10 @@ steps:
         若下方没有「Feedback to address」（例如方案被退回重规划后的第一轮），说明本轮没有返工清单：不要改任何文件，直接汇报 summary「无返工清单，本轮未改动」、changed_files「无」、test_report「未执行（无返工）」。
 
         硬性要求：
-        - 只改清单列出的问题，只看清单涉及的文件和 git diff，不要重新通读仓库，不要顺手重构。
-        - 先自己执行 `git diff`（需要时加 `git status` / `git diff --stat`）查看当前改动，再逐条修复清单。
+        - 本步骤时限 2 小时，到 90 分钟时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+        - 全部验证命令通过后，在当前分支执行 `git commit` 提交本轮全部改动（中文提交信息，说明改了什么、为什么），并在 `summary` 里写明提交号；不要推送、不要开 PR（由 bot 收尾）。验证没有全部通过时，同样把已完成部分提交，并在 `summary` 写明未通过的命令与原因。
+        - 只改清单列出的问题，只看清单涉及的文件和相对 merge-base 的 diff（`git diff $(git merge-base HEAD origin/main)`），不要重新通读仓库，不要顺手重构。
+        - 先自己执行 `git diff $(git merge-base HEAD origin/main)`（之前轮次的改动已提交，单用 `git diff` 看不到；需要时加 `git status` / `--stat`）查看当前改动，再逐条修复清单。
         - 修的是问题本身，不是让审查意见「看起来已处理」：不许为了消掉审查意见而删测试、放宽断言、吞异常或关闭检查。
         - 若某条清单项说明定稿根因有误、需要超出清单的改动才能真正解决：这一条不要硬打补丁，在 `summary` 开头写「根因存疑：」并附证据，交给分诊决定是否退回 Tier 1。
         - 修完后运行清单末尾的验证命令（清单未列出时用上方定稿验证命令）；与改动相关的测试必须重跑，严禁伪造或跳过测试结果。
@@ -326,7 +342,7 @@ steps:
     inputs: [request, constraints, root_cause, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   - id: t2_fix_backend
     title: Tier 2 · 后端/数据/并发难点线 · Astra 定点返工（第 1–2 轮）
@@ -338,7 +354,7 @@ steps:
     inputs: [request, constraints, root_cause, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   - id: t2_fix_routine
     title: Tier 2 · 常规线 · Neon 定点返工（第 1–2 轮）
@@ -350,7 +366,7 @@ steps:
     inputs: [request, constraints, root_cause, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   - id: t2_fix_complex
     title: Tier 2 · 复杂线 · Fable 定点返工
@@ -362,7 +378,7 @@ steps:
     inputs: [request, constraints, root_cause, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   # ------------------------------------------------------------------ Tier 2：升级返工（第 3 轮返工起由 Fable 接手）
   # 只由同线 t3_triage_<lane>_l2 / _l3 的 goto 进入。它们位于各线 t2_fix_<lane> 的下游：goto 本线 fix 时也会被重置、loop 同步加 1，
@@ -391,7 +407,9 @@ steps:
         若下方没有「Feedback to address」（例如方案被退回重规划后的第一轮），说明本轮没有返工清单：不要改任何文件，直接汇报 summary「无返工清单，本轮未改动」、changed_files「无」、test_report「未执行（无返工）」。
 
         硬性要求：
-        - 先自己执行 `git diff`（需要时加 `git status` / `git diff --stat`）读懂当前全部改动，再逐条处理清单。
+        - 本步骤时限 2 小时，到 90 分钟时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+        - 全部验证命令通过后，在当前分支执行 `git commit` 提交本轮全部改动（中文提交信息，说明改了什么、为什么），并在 `summary` 里写明提交号；不要推送、不要开 PR（由 bot 收尾）。验证没有全部通过时，同样把已完成部分提交，并在 `summary` 写明未通过的命令与原因。
+        - 先自己执行 `git diff $(git merge-base HEAD origin/main)`（之前轮次的改动已提交，单用 `git diff` 看不到；需要时加 `git status` / `--stat`）读懂当前全部改动，再逐条处理清单。
         - 对前几轮反复没修好的问题，先找出没修好的原因（漏看了调用路径？测试没覆盖到？根因判断有误？），再动手；不要在旧补丁上再叠补丁。
         - 只改清单列出的问题及其根因需要的改动，不要重新通读仓库，不要顺手重构。
         - 修的是问题本身，不是让审查意见「看起来已处理」：不许为了消掉审查意见而删测试、放宽断言、吞异常或关闭检查。
@@ -402,7 +420,7 @@ steps:
     inputs: [request, constraints, root_cause, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   - id: t2_fix_backend_fable
     title: Tier 2 · 后端/数据/并发难点线 · Fable 升级返工（第 3 轮起）
@@ -414,7 +432,7 @@ steps:
     inputs: [request, constraints, root_cause, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   - id: t2_fix_routine_fable
     title: Tier 2 · 常规线 · Fable 升级返工（第 3 轮起）
@@ -426,7 +444,7 @@ steps:
     inputs: [request, constraints, root_cause, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 1h
+    timeout: 2h
 
   # ------------------------------------------------------------------ 捷径扫描（脚本步骤，不依赖任何模型）
   # 每轮实现或返工之后、审查之前都会重跑（返工的 goto 会重置其后的全部步骤）。
@@ -477,8 +495,9 @@ steps:
         {{ inputs.scan_report }}
 
         这是第 {{ loop }} 次重新审查（0 表示首次实现后的第一次审查）。
-        审查范围以当前工作区 `git diff` 为准：若之前已有返工轮次（含第 3 轮返工起由 Fable 接手的升级返工），返工内容同样体现在 diff 中，请一并核查。
+        审查范围以相对基线的全部改动为准：`git diff $(git merge-base HEAD origin/main)`（含已提交与未提交），提交记录看 `git log --oneline origin/main..HEAD`；若之前已有返工轮次（含第 3 轮返工起由 Fable 接手的升级返工），返工内容同样体现在 diff 中，请一并核查。
         请只读检查 diff 与相关代码，按你的角色重点审查，输出 `verdict`（approved / changes_requested）与 `findings`。
+        评判以是否达到定稿方案（任务书）的目标和验收标准为准：做法和任务书设想不同不算错；达不到目标或违反硬约束才算问题。
         除角色重点外，每位审查官都必须做以下检查，并在 `findings` 中单列「根因检查」一节写出结论：
         1. 改动是否真的消除了上面的根因：顺着因果链确认根因那一环被改掉了，而不只是现象消失、测试变绿；
         2. 捷径扫描的每一处命中：是正当用法，还是在掩盖问题，并说明依据；
@@ -493,7 +512,7 @@ steps:
       root_cause: ~
       fix_type: ~
       scan_report: "{{ steps.t2_shortcut_scan.outputs.scan_report }}"
-      t2_report: "（本线审查步骤按返工轮次分组，读不到 Tier 2 的汇报：以当前 git diff 为准，并自行运行上方验证命令核实测试结果）"
+      t2_report: "（本线审查步骤按返工轮次分组，读不到 Tier 2 的汇报：以相对 merge-base 的 diff（git diff $(git merge-base HEAD origin/main)）为准，并自行运行上方验证命令核实测试结果）"
     outputs: &review_outputs
       verdict: { type: enum, values: [approved, changes_requested], description: 审查结论 }
       findings: { type: string, description: 具体问题列表或确认通过说明 }
@@ -683,7 +702,7 @@ steps:
       root_cause: ~
       fix_type: ~
       scan_report: "{{ steps.t2_shortcut_scan.outputs.scan_report }}"
-      t2_report: "摘要：{{ steps.t2_impl_complex.outputs.summary }}\n改动文件：{{ steps.t2_impl_complex.outputs.changed_files }}\n测试报告：{{ steps.t2_impl_complex.outputs.test_report }}\n（以上只代表首次实现；之后的返工同样体现在 git diff 中）"
+      t2_report: "摘要：{{ steps.t2_impl_complex.outputs.summary }}\n改动文件：{{ steps.t2_impl_complex.outputs.changed_files }}\n测试报告：{{ steps.t2_impl_complex.outputs.test_report }}\n（以上只代表首次实现；之后的返工同样体现在相对 merge-base 的 diff（git diff $(git merge-base HEAD origin/main)）中）"
     outputs: *review_outputs
 
   - id: t3_review_complex_opus
@@ -816,7 +835,7 @@ steps:
         【必须执行的验证命令】
         {{ inputs.verification_commands }}
 
-        请核实两份审查意见（只读不改文件，可看 `git diff`）：
+        请核实两份审查意见（只读不改文件，可看 `git diff $(git merge-base HEAD origin/main)`）：
         - 若存在真实 Bug、回归、漏测或未满足约束：选择 outcome `changes_requested`，在 `fix_list` 中给出合并去重后的逐条返工清单（每条含文件位置、问题与修复要求），清单末尾附「验证命令」一节，列出返工后必须执行的命令（以上方验证命令为基础，按需补充）；汇报 `summary` 必须与 `fix_list` 全文一致（它会作为返工步骤唯一的输入）；
         - 审查中的「根因检查」结论要单独核实：只治标且方案没有说明理由，属于阻塞问题，不得当作非阻塞建议剔除，按上一条写进 `fix_list`（写清根因在哪、要求怎样根治）；
         - 若根因本身判断有误（Tier 2 报了「根因存疑」且证据成立，或审查证明方案针对的不是根因），继续返工只会叠补丁：选择 outcome `replan`，在 `fix_list` 中写明新的根因证据和需要重新规划的地方，`summary` 与之一致，流程会退回 Tier 1 重新定案；
