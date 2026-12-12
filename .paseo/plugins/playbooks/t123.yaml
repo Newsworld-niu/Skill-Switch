@@ -1,5 +1,5 @@
 title: 软件开发三层流水线 (T1 三方确认 / T2 四线分流 / T3)
-description: Tier 1 三方确认定案（Fable High 草拟 → Astra High（后端可行性）∥ Opus 5.5 High（前端与交互）并行独立评估 → Fable 融合定稿为任务书并判定 lane；写给 Astra / Neon 的任务书写细到逐文件改动点，写给 Opus / Fable 的只写目标、根因、硬约束与验收标准）→ Tier 2 按 lane 四线分流编码，分线看主要难点、不看文件类型（frontend_hard：前端交互、布局、视觉 → Opus 5.5 High；backend_hard：代码逻辑、数据结构或迁移、接口/契约、并发 → Astra High；routine：自然语言内容（讲解、例句、解析、文案、翻译，即使存成 JSON 等数据文件）及其余常规改动 → Neon XHigh；complex：跨前后端、架构级、疑难 bug → Fable High；任务书可预设 lane）→ Tier 3 按 lane 避开自审的双模型并行审查（frontend_hard：Astra ∥ Neon；backend_hard：Opus ∥ Neon；routine：Opus ∥ Astra；complex：Astra ∥ Opus；Fable 不参与审查）→ 由 Opus 5.5 High 分诊，打回时前两轮由本线原模型定点返工，第 3 轮返工起交给 Fable 接手（审查组合不变）；自动返工最多 4 轮（本线原模型 2 轮 + Fable 2 轮；complex 线 Fable 3 轮），再打回时打开 loop-limit 人工闸门；判错线时由第 3 轮起接手的 Fable 兜底。Fable 只负责出方案（T1 草拟与定稿）、complex 线编码与第 3 轮起的升级返工，后备是 Opus 5.5 XHigh。全程以根因为中心：T1 必须给出三方核验的根因与修复性质（根治 / 治标），T2 之后由脚本机械扫描绕过式写法，T3 必查治本还是治标，并以是否达到任务书目标与验收标准为准（做法与任务书设想不同不算错），根因判断有误时退回 T1 重新定案。T2 每步时限 2 小时。原因清楚、只动一侧、不改接口/数据格式/依赖的小活可改走 quick 流程。
+description: Tier 1 三方确认定案（Fable High 草拟 → Astra Persistent（后端可行性）∥ Opus 5.5 High（前端与交互）并行独立评估 → Fable 融合定稿为任务书并判定 lane；写给 Astra / Neon 的任务书写细到逐文件改动点，写给 Opus / Fable 的只写目标、根因、硬约束与验收标准）→ Tier 2 按 lane 四线分流编码，分线看主要难点、不看文件类型（frontend_hard：前端交互、布局、视觉 → Opus 5.5 High；backend_hard：代码逻辑、数据结构或迁移、接口/契约、并发 → Astra Persistent；routine：自然语言内容（讲解、例句、解析、文案、翻译，即使存成 JSON 等数据文件）及其余常规改动 → Neon XHigh；complex：跨前后端、架构级、疑难 bug → Fable High；任务书可预设 lane）→ Tier 3 按 lane 避开自审的双模型并行审查（frontend_hard：Astra ∥ Neon；backend_hard：Opus ∥ Neon；routine：Opus ∥ Astra；complex：Astra ∥ Opus；Fable 不参与审查）→ 由 Opus 5.5 High 分诊，打回时前两轮由本线原模型定点返工，第 3 轮返工起交给 Fable 接手（审查组合不变）；自动返工最多 4 轮（本线原模型 2 轮 + Fable 2 轮；complex 线 Fable 3 轮），再打回时打开 loop-limit 人工闸门；判错线时由第 3 轮起接手的 Fable 兜底。Fable 只负责出方案（T1 草拟与定稿）、complex 线编码与第 3 轮起的升级返工，后备是 Opus 5.5 XHigh。全程以根因为中心：T1 必须给出三方核验的根因与修复性质（根治 / 治标），T2 之后由脚本机械扫描绕过式写法，T3 必查治本还是治标，并以是否达到任务书目标与验收标准为准（做法与任务书设想不同不算错），根因判断有误时退回 T1 重新定案。T2 每步时限 2 小时。原因清楚、只动一侧、不改接口/数据格式/依赖的小活可改走 quick 流程。
 
 inputs:
   request:
@@ -180,7 +180,7 @@ steps:
 
         同时给出 `lane`（决定 Tier 2 由谁编码、Tier 3 由谁审查）。分线看「最容易出错、最需要强模型把关的难点是什么」，不看改动落在哪类文件；以下是判断原则，不是文件路径到 lane 的映射：
         - 难点在自然语言内容（讲解、例句、解析、文案、翻译等；即使这些内容存成 JSON 等数据文件，也按内容算，不算数据处理）→ `routine`（Neon XHigh 编码，Tier 3 由 Opus + Astra 审查）；难点不突出的常规改动（小功能、Bug 修复、配置、文档、脚本、简单重构等）同样归 `routine`；
-        - 难点在代码逻辑、数据结构或迁移、接口/契约、并发（含异步与竞态）→ `backend_hard`（Astra High 编码，Tier 3 由 Opus + Neon 审查）；
+        - 难点在代码逻辑、数据结构或迁移、接口/契约、并发（含异步与竞态）→ `backend_hard`（Astra Persistent 编码，Tier 3 由 Opus + Neon 审查）；
         - 难点在前端交互、布局、视觉（含状态管理、组件架构、渲染与样式、浏览器兼容、前端性能）→ `frontend_hard`（Opus 5.5 High 编码，Tier 3 由 Astra + Neon 审查）；
         - 跨前后端（两侧都有实质难点且相互耦合）、架构级改动（模块边界、核心数据流或核心抽象要调整）、疑难 bug（根因跨层、难以稳定复现、或此前定位反复失败）→ `complex`（Fable High 编码，返工也由 Fable，Tier 3 由 Astra + Opus 审查）。
         几样难点都有时，按主要难点归线；只有两侧难点相当且相互耦合时才选 complex。
@@ -203,7 +203,7 @@ steps:
       question: |
         Tier 1 三方（Fable + Astra + Opus 5.5）方案已定稿，判定 lane = {{ steps.t1_finalize_plan.outputs.lane }}（判定理由见方案开头；分线看主要难点，不看文件类型）。
         任务书写法随 lane：routine / backend_hard 写细到逐文件改动点；frontend_hard / complex 只写目标、根因、硬约束与验收标准。
-        确认后按 lane 交由 Tier 2 动工：frontend_hard → Opus 5.5 High；backend_hard → Astra High；routine → Neon XHigh；complex → Fable High。
+        确认后按 lane 交由 Tier 2 动工：frontend_hard → Opus 5.5 High；backend_hard → Astra Persistent；routine → Neon XHigh；complex → Fable High。
         Tier 3 审查避开编码模型（Fable 不参与审查）：frontend_hard → Astra + Neon；backend_hard → Opus + Neon；routine → Opus + Astra；complex → Astra + Opus；审查结果由 Opus 5.5 分诊。
         前三条线第 3 轮返工起由 Fable 接手（判错线时由它兜底），审查组合不变。若 lane 判得不对，选「退回重规划」并在意见里写明应走哪条线。
 
