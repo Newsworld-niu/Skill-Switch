@@ -5,7 +5,7 @@ tiers:
     model: gemini-4-neon
     mode: full-access
     thinking: xhigh
-  codex_high:
+  codex_persistent:
     provider: codex
     model: gpt-6.3-astra
     mode: full-access

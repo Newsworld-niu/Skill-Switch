@@ -13,4 +13,4 @@
   - 几样难点都有时按主要难点归线；只有两侧难点相当且相互耦合时才选 complex；
   - 任务书（request 或 constraints）预设了 lane 时按预设，只有明显不合理时才改，并写明理由；
   - 只选一个值，`final_plan` 开头第一句必须写明判定理由；
-  - 前三条线（frontend_hard / backend_hard / routine）返工满 2 轮仍未通过时，第 3 轮返工起由 Fable 接手（判错线时由它兜底），审查组合不变；四条线的 Tier 3 分诊都由 Opus 5.5 负责，Fable 不参与审查与分诊。
+  - 前三条线（frontend_hard / backend_hard / routine）由本线原模型返工；只有同一条阻塞问题经本线返工 2 次仍未修好时，分诊才把该条升级给 Fable（判错线时由此兜底）。审查组合不变，自动返工合计最多 4 轮；四条线的 Tier 3 分诊都由 Opus 5.5 负责，Fable 不参与审查与分诊。
