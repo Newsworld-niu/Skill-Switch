@@ -1,5 +1,5 @@
 title: 快速流程 quick（Opus 方案 → Neon 编码 → Astra 单审）
-description: 适用于原因清楚、只动一侧（前端或后端/数据之一）、不改对外接口、数据格式与依赖的小活；拿不准、跨两侧或要改接口/格式/依赖的走 t123。流程：Opus 5.5 High 写简短方案（只读；判断不适用时直接结束并建议改走 t123）→ Neon XHigh 编码与自测 → 脚本机械扫描绕过式写法 → Astra High 只读审查 → 打回时由 Neon 定点返工，最多 2 轮；第 2 轮返工后仍不过就不再自动返工，以 use_t123 结束并建议改走 t123（审查仍打回时由 loop-limit 人工闸门兜底）。不用 Fable。根因优先、禁止捷径的要求与 t123 一致；审查以是否达到方案目标与验收标准为准。编码与返工每步时限 2 小时。
+description: 适用于原因清楚、只动一侧（前端或后端/数据之一）、不改对外接口、数据格式与依赖的小活；拿不准、跨两侧或要改接口/格式/依赖的走 t123。流程：Opus 5.5 High 写简短目标式方案（只读；判断不适用时直接结束并建议改走 t123）→ Neon XHigh 编码与自测 → 脚本机械扫描绕过式写法 → 仓库审查前门禁 → Astra（GPT-6.3-Astra Persistent）只读审查 → 打回时由 Neon 定点返工，最多 2 轮；首次审查全面审查。从第 2 次审查起，只核对上一轮清单与返工引入的回归，新问题只有阻塞类才能打回。非阻塞新问题记为遗留，汇总进 deferred_issues 并写进 PR 描述，由收尾者追加到 docs/deferred.md。第 2 轮返工后仍有阻塞问题就不再自动返工，以 use_t123 结束并建议改走 t123（审查仍打回时由 loop-limit 人工闸门兜底）。不用 Fable。根因优先、禁止捷径的要求与 t123 一致；审查以是否达到方案目标与验收标准为准。编码与返工每步时限 4 小时。
 
 inputs:
   request:
@@ -14,9 +14,16 @@ inputs:
 # use_t123：方案步骤判断不适用 quick（原因见输出 t123_advice），或审查判断返工用完 / 超出 quick 范围（原因见 review_findings 开头），直接结束并建议改走 t123。
 outcomes: [success, use_t123]
 
+# q1_plan 提前 use_t123 时 deferred_issues 为 (none)，表示未进入审查。
 # 模板不支持条件取值，未运行步骤的引用会渲染为 (none)。读 summary / changed_files / test_report 时
-# 从左往右取第一个既不是 (none)、也不是「无返工清单，本轮未改动」的值：「返工」→「首次实现」。
+# 从左往右取第一个既不是 (none)、也不是以「本轮未改动：」开头的值：「返工」→「首次实现」。
 outputs:
+  review_gate:
+    type: string
+    value: "{{ steps.q2_review_gate.outputs.gate_status }}"
+  deferred_issues:
+    type: string
+    value: "{{ steps.q3_review.outputs.deferred }}"
   t123_advice:
     type: string
     value: "{{ steps.q1_plan.outputs.t123_advice }}"
@@ -62,17 +69,15 @@ steps:
         适用时报 outcome `go`，`t123_advice` 填「无」，并输出：
         1. `root_cause`：现象 → 直接原因 → 根因，每一环附证据（代码位置、复现命令及其输出），推测的环节标「未证实」；复现方式（新功能写「不适用」并说明真正要解决的问题）；同一根因在仓库里还影响哪些位置。
         2. `fix_type`：root_fix 直接消除根因；workaround 只治标，必须在方案开头写明为什么不根治、根治方案是什么、遗留什么风险，没有充分理由不得选。
-        3. `final_plan`：写给 Neon 照着做的任务书，写细但保持简短：
-           - 逐文件列出改动点：文件路径、要改的函数/组件/样式/内容、改成什么样；新增文件写明路径与职责；
-           - 按顺序列出实施步骤，每一步写明验收命令与预期结果；
-           - 所有设计决定都定死（命名、数据结构、文案、边界与错误处理），不留需要实现者揣测或二选一的地方；
-           - 写明目标与验收标准（审查以此为准）；
+        3. final_plan ≤6000 字符，超出时将细节交给实现者，不得挪到其他字段。任务书统一为目标式，只写目标、根因、硬约束（对外接口、数据格式、不能碰的部分）、验收标准和必要上下文，照录禁止捷径要求。命名、结构和具体写法由实现模型决定。
+           - 自然语言内容只写规格（覆盖范围、每条规则、数量下限）和验收方法，不预先撰写内容、逐条表或例句。
+           - 涉及界面时写界面验收清单，按页面/状态 × 视口写明必须看到什么、不得出现什么。
            - 照录禁止捷径要求：不得吞掉异常；不得为了让测试通过而修改、删除、跳过测试或放宽断言；不得针对特定输入写死结果；不得使用 `@ts-ignore` / `as any` / `# type: ignore` / 关闭 lint；不得用 sleep / retry 掩盖竞态；不得加判空掩盖本不该出现的空值；确需使用时须在汇报中逐条说明理由。
            改动范围由根因决定：不做无关重构，但根因需要的改动不能为了缩小 diff 而省略。
-        4. `verification_commands`：必须执行的测试与检查命令，应包含能复现原问题的测试（修复前失败，修复后通过）。
+        4. `verification_commands`：必须执行的测试与检查命令，应包含能复现原问题的测试（修复前失败，修复后通过）。仓库根 .paseo/checks.json 声明 gate 时，verification_commands 必须包含 python3 .paseo/plugins/playbooks/scripts/review_gate.py --local。
     inputs: [request, constraints]
     outputs:
-      final_plan: { type: string, description: 写给 Neon 的细化任务书（逐文件改动点、按序步骤与验收命令、目标与验收标准、禁止捷径）；不适用时填「不适用」 }
+      final_plan: { type: string, description: 目标式任务书（≤6000 字符，目标、根因、硬约束、验收、必要上下文、禁止捷径），不适用时填「不适用」 }
       verification_commands: { type: string, description: 必须执行的测试与检查命令（含修复前失败、修复后通过的复现测试） }
       root_cause: { type: string, description: 根因分析：因果链与证据、复现方式、同一根因的其他影响位置 }
       fix_type: { type: enum, values: [root_fix, workaround], description: root_fix 直接消除根因；workaround 只治标，final_plan 开头须写明理由、根治方案与遗留风险 }
@@ -82,7 +87,7 @@ steps:
       use_t123: { end: use_t123 }
 
   # ------------------------------------------------------------------ 编码（Neon）
-  # 会改文件的步骤用 needs 串成一条链：impl → fix → scan → review。
+  # 会改文件的步骤用 needs 串成一条链：impl → fix → scan → review_gate → review。
   - id: q2_impl
     title: quick · Neon 编码与自测
     needs: [q1_plan]
@@ -108,7 +113,17 @@ steps:
 
         这是 quick 流程（不是 t123）：你负责首次实现与之后的定点返工，由 Astra 单独审查，没有分诊，也不会升级给 Fable；角色说明中关于 t123 分线与双审的部分在这里不适用。
         请按方案完成代码实现并运行全部验证命令，如实汇报 `summary`、`changed_files` 与 `test_report`。
-        - 本步骤时限 2 小时，到 90 分钟时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+        - 仓库根 .paseo/checks.json 声明 gate 时，提交前运行 python3 .paseo/plugins/playbooks/scripts/review_gate.py --local，修到退出码为 0。审查前流水线还会再跑一次，失败按阻塞 (b) 打回。
+        - 本步骤时限 4 小时，到 3.5 小时时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+
+        【界面核对】
+        本线不强制截图。涉及界面时按仓库要求保留改前、改后截图并写进汇报，否则写「未涉及界面」。
+        SHOTS_DIR="$(git -C "{{ worktree }}" rev-parse --absolute-git-dir)/paseo-shots/{{ run.id }}/<标签>"
+        标签用步骤名加轮次（如 impl-before、impl-after、fix-2、review-astra-1）。截图在 git 目录，不进工作树，不提交。
+        仓库 .paseo/checks.json 声明 ui.shoot 时，按 ui.note 执行 <ui.shoot…> --out "$SHOTS_DIR" <路由…>，覆盖改动涉及的页面。缺少配置文件或 ui 段时免截图，说明原因和未验证项。工具已配置但不可用时，记录错误，能用 Playwright MCP 复现真实状态时再补截。只关闭自己启动的服务，不按端口杀进程。不要往仓库加 .mcp.json。
+        截图时按 src-tauri/tauri.conf.json 的默认与最小窗口尺寸核对，覆盖相关的展开、空列表、加载失败等状态。依赖 Tauri API 的状态不得用纯浏览器空白页代替。
+        逐张打开，按页面/状态 × 视口记录布局、截断、重叠、横向溢出、文字可读性及与预期的差异。汇报列截图绝对路径，只有路径没有观察视为未核对。
+
         - 全部验证命令通过后，在当前分支执行 `git commit` 提交本轮全部改动（中文提交信息，说明改了什么、为什么），并在 `summary` 里写明提交号；不要推送、不要开 PR（由 bot 收尾）。验证没有全部通过时，同样把已完成部分提交，并在 `summary` 写明未通过的命令与原因。
         - 改动要消除上面的根因，不能只让现象消失；先写能复现问题的测试，确认它在修复前失败。
         - 若实现中发现根因判断有误，或改动必须跨到另一侧、改接口/数据格式/依赖：不要另找办法绕过去。停止扩大改动，在 `summary` 开头写「根因存疑：」或「超出 quick 范围：」并附证据，交给审查决定。
@@ -119,7 +134,7 @@ steps:
       changed_files: { type: string, description: 修改或新增的文件列表 }
       test_report: { type: string, description: 实际执行的测试命令与结果 }
     retries: 1
-    timeout: 2h
+    timeout: 4h
 
   # 首轮 loop = 0 被跳过；q3_review 打回时 goto 本步，loop 为 1、2 时运行（max_loops 2）。
   - id: q2_fix
@@ -129,6 +144,8 @@ steps:
     role:
       name: implementer_routine
       prompt: |
+        REWORK_DIR="$(git -C "{{ worktree }}" rev-parse --absolute-git-dir)/paseo-rework/{{ run.id }}"
+        以下派单、清单、历史、回执及临时文件名均相对 "$REWORK_DIR"；仓库命令在工作树执行。
         【任务目标（仅作背景，不要据此重新实现）】
         {{ inputs.request }}
 
@@ -141,12 +158,42 @@ steps:
         【根因】
         {{ inputs.root_cause }}
 
-        这是 quick 流程中 Astra 审查打回后的第 {{ loop }} 轮定点返工（最多 2 轮），由首次实现时的 Neon 执行。
-        返工清单（Astra 审查给出的 fix_list，末尾附返工后必须执行的验证命令）见下方「Feedback to address」。
-        若下方没有「Feedback to address」，说明本轮没有返工清单：不要改任何文件，直接汇报 summary「无返工清单，本轮未改动」、changed_files「无」、test_report「未执行（无返工）」。
+        执行 cat "$REWORK_DIR/dispatch.json"。能解析、kind=rework 且 lane=quick 为有效派单。
+        有效派单以 native-<seq>.md 为准；Feedback to address 用于核对、读取人工评语；条目不一致在 summary 说明。没有有效派单但 Feedback 含具体清单时按其中条目执行，summary 开头写「派单文件缺失：」，不写回执。没有文件清单且 Feedback 只有重试/重启通知或重规划后无清单时空跑。有有效派单时重试仍执行文件清单。
+        未改动时 summary 以「本轮未改动：」开头，注明无返工清单或派单文件损坏；changed_files 填「无」，test_report 填「未执行（无返工）」。
+        有效派单结束前（包括无本线条目）用以下模板写自己的回执。开工记下 BEFORE=$(git rev-parse HEAD)，准备 ITEMS 为本步各派单编号及实测结果（fixed/partial/not_fixed/skipped）的 JSON 对象，空清单用 {}。PASSED 按实际验证填 true/false，未执行填 false。重试覆盖同名回执。
+        python3 - "$REWORK_DIR" "$BEFORE" "$(git rev-parse HEAD)" "$ITEMS" "$PASSED" <<'PY'
+        import json
+        import os
+        import sys
+        from pathlib import Path
+        directory, before, after, results, passed = sys.argv[1:]
+        directory = Path(directory)
+        d = json.loads((directory / "dispatch.json").read_text())
+        items = json.loads(results)
+        assert set(items) == set(d["native_ids"])
+        assert all(v in ("fixed", "partial", "not_fixed", "skipped") for v in items.values())
+        record = dict(schema="paseo-rework-receipt/1", seq=d["seq"], role="native",
+                      head_before=before, head_after=after, items=items, verification_passed=json.loads(passed))
+        path = directory / f"receipt-{d['seq']}-native.json"
+        temp = path.with_suffix(".json.tmp")
+        temp.write_text(json.dumps(record))
+        os.replace(temp, path)
+        print(path)
+        PY
 
         硬性要求：
-        - 本步骤时限 2 小时，到 90 分钟时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+        - 仓库根 .paseo/checks.json 声明 gate 时，提交前运行 python3 .paseo/plugins/playbooks/scripts/review_gate.py --local，修到退出码为 0。审查前流水线还会再跑一次，失败按阻塞 (b) 打回。
+        - 本步骤时限 4 小时，到 3.5 小时时开始收尾：提交已完成部分，并在汇报里写明未完成项。
+
+        【界面核对】
+        本线不强制截图。涉及界面时按仓库要求保留改前、改后截图并写进汇报，否则写「未涉及界面」。
+        SHOTS_DIR="$(git -C "{{ worktree }}" rev-parse --absolute-git-dir)/paseo-shots/{{ run.id }}/<标签>"
+        标签用步骤名加轮次（如 impl-before、impl-after、fix-2、review-astra-1）。截图在 git 目录，不进工作树，不提交。
+        仓库 .paseo/checks.json 声明 ui.shoot 时，按 ui.note 执行 <ui.shoot…> --out "$SHOTS_DIR" <路由…>，覆盖改动涉及的页面。缺少配置文件或 ui 段时免截图，说明原因和未验证项。工具已配置但不可用时，记录错误，能用 Playwright MCP 复现真实状态时再补截。只关闭自己启动的服务，不按端口杀进程。不要往仓库加 .mcp.json。
+        截图时按 src-tauri/tauri.conf.json 的默认与最小窗口尺寸核对，覆盖相关的展开、空列表、加载失败等状态。依赖 Tauri API 的状态不得用纯浏览器空白页代替。
+        逐张打开，按页面/状态 × 视口记录布局、截断、重叠、横向溢出、文字可读性及与预期的差异。汇报列截图绝对路径，只有路径没有观察视为未核对。
+
         - 全部验证命令通过后，在当前分支执行 `git commit` 提交本轮返工的全部改动（中文提交信息，说明改了什么、为什么），并在 `summary` 里写明提交号；不要推送、不要开 PR（由 bot 收尾）。验证没有全部通过时，同样把已完成部分提交，并在 `summary` 写明未通过的命令与原因。
         - 只改清单列出的问题，只看清单涉及的文件和 git diff，不要重新通读仓库，不要顺手重构。
         - 先自己执行 `git diff $(git merge-base HEAD origin/main)`（之前轮次的改动已提交，单用 `git diff` 看不到；需要时加 `git status` / `--stat`）查看当前改动，再逐条修复清单。
@@ -157,7 +204,7 @@ steps:
     inputs: [request, constraints, root_cause, verification_commands]
     outputs: *impl_outputs
     retries: 1
-    timeout: 2h
+    timeout: 4h
 
   # ------------------------------------------------------------------ 捷径扫描（脚本步骤，与 t123 共用）
   # 每轮实现或返工之后、审查之前都会重跑（返工的 goto 会重置其后的全部步骤）。
@@ -169,16 +216,27 @@ steps:
       scan_report: { type: string, description: 新增代码中的疑似绕过式写法与被删除的测试断言 }
     timeout: 5m
 
+  - id: q2_review_gate
+    title: 审查前门禁 · 运行仓库声明的检查命令
+    needs: [q2_shortcut_scan]
+    script: { run: review_gate.py }
+    outputs:
+      gate_status: { type: enum, values: [pass, fail, error, skipped], description: 仓库检查状态 }
+      gate_report: { type: string, description: 命令、结果、日志路径及失败输出尾部 }
+    timeout: 45m
+
   # ------------------------------------------------------------------ 审查（Astra，只读）
   # 本步没有 when，读不到 q2_fix（带 when）的汇报；返工内容以 git diff 为准。
-  # 打回 goto q2_fix，max_loops 2。第 2 轮返工后的审查（loop 2）仍不过时报 use_t123 直接结束并建议改走 t123；
+  # 打回 goto q2_fix，max_loops 2。第 2 轮返工后的审查（loop 2）仍有阻塞问题时报 use_t123 直接结束并建议改走 t123；
   # 万一仍报 changes_requested，超过 max_loops 会打开 loop-limit 人工闸门，同样不再自动返工。
   - id: q3_review
     title: quick · Astra 审查
-    needs: [q2_shortcut_scan]
+    needs: [q2_review_gate]
     role:
       name: reviewer_codex
       prompt: |
+        REWORK_DIR="$(git -C "{{ worktree }}" rev-parse --absolute-git-dir)/paseo-rework/{{ run.id }}"
+        以下派单、清单、历史、回执及临时文件名均相对 "$REWORK_DIR"；仓库命令在工作树执行。
         【任务目标】
         {{ inputs.request }}
 
@@ -202,10 +260,109 @@ steps:
         【捷径扫描结果（脚本自动生成）】
         {{ inputs.scan_report }}
 
-        这是 quick 流程（不是 t123）：你是唯一的审查官，没有分诊步骤，你给出的 outcome 直接决定流程走向。这是第 {{ loop }} 次审查（0 表示首次实现后的第一次审查；最多自动返工 2 轮）。
-        审查范围以相对基线的全部改动为准：`git diff $(git merge-base HEAD origin/main)`（含已提交与未提交），提交记录看 `git log --oneline origin/main..HEAD`；之前若有返工轮次，返工内容同样体现在 diff 中（读不到返工步骤的汇报，请自行运行验证命令核实测试结果）。
-        实现与返工都要求把改动提交到当前分支：先运行 `git status --porcelain`，若有与本任务相关的未提交或未跟踪改动，工作区有未提交改动不能算完成，按阻塞问题处理（`fix_list` 列出需提交的文件）。
-        请只读检查 diff 与相关代码（严禁改文件），按你的角色重点审查。评判以是否达到方案（任务书）的目标和验收标准为准：做法和任务书设想不同不算错；达不到目标或违反硬约束才算问题。
+        【审查前门禁结果（脚本自动生成）】{{ inputs.gate_status }}
+        {{ inputs.gate_report }}
+        fail 直接按阻塞 (b) 处理，附报告尾部。error 先按报告恢复，再亲自运行 python3 .paseo/plugins/playbooks/scripts/review_gate.py --local，写明重跑结果并以此为准。仍为 error 也按 (b) 处理。fail 或未解决的 error 不得 approved。pass 或 skipped 不影响结论。
+        门禁只覆盖仓库声明的机械检查，通过不代表内容正确。功能、交互与内容正确性仍由审查负责。
+
+        【界面核对】
+        本线不强制截图，需要核实界面时可按以下约定截图。
+        SHOTS_DIR="$(git -C "{{ worktree }}" rev-parse --absolute-git-dir)/paseo-shots/{{ run.id }}/<标签>"
+        标签用步骤名加轮次（如 impl-before、impl-after、fix-2、review-astra-1）。截图在 git 目录，不进工作树，不提交。
+        仓库 .paseo/checks.json 声明 ui.shoot 时，按 ui.note 执行 <ui.shoot…> --out "$SHOTS_DIR" <路由…>，覆盖改动涉及的页面。缺少配置文件或 ui 段时免截图，说明原因和未验证项。工具已配置但不可用时，记录错误，能用 Playwright MCP 复现真实状态时再补截。只关闭自己启动的服务，不按端口杀进程。不要往仓库加 .mcp.json。
+        截图时按 src-tauri/tauri.conf.json 的默认与最小窗口尺寸核对，覆盖相关的展开、空列表、加载失败等状态。依赖 Tauri API 的状态不得用纯浏览器空白页代替。
+        逐张打开，按页面/状态 × 视口记录布局、截断、重叠、横向溢出、文字可读性及与预期的差异。汇报列截图绝对路径，只有路径没有观察视为未核对。
+
+        脚本 A 只在本次审查开工时运行一次；看到 COMMIT OK 后不得再运行脚本 A。
+        python3 - "$REWORK_DIR" quick "{{ run.id }}" quick "{{ loop }}" <<'PY'
+        import json
+        import os
+        import shutil
+        import sys
+        import tempfile
+        from collections import Counter
+        from pathlib import Path
+
+        directory, playbook, run_id, lane, loop = sys.argv[1:]
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        history = directory / "history.json"
+        previous = directory / "history.prev.json"
+        quarantine = directory / f"history.corrupt-{loop}.json"
+        state = "none"
+        if history.exists():
+            try:
+                data = json.loads(history.read_text())
+                state = "ok"
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                os.replace(history, quarantine)
+                # Sequence numbers restart at one. Isolate old receipts before reusing them.
+                archive = Path(tempfile.mkdtemp(prefix="corrupt-state-", dir=directory))
+                for pattern in ("receipt-*.json", "native-*.md", "fable-*.md", "history.prev.json", "dispatch.json"):
+                    for path in directory.glob(pattern):
+                        os.replace(path, archive / path.name)
+        if history.exists() and data["rounds"]:
+            last = data["rounds"][-1]
+            if (last["lane"], last["triage_loop"]) == (lane, int(loop)):
+                if previous.exists():
+                    shutil.copyfile(previous, history)
+                else:
+                    history.unlink()
+                print("RESTORED=1")
+
+        if history.exists():
+            data = json.loads(history.read_text())
+        else:
+            state = "corrupt" if quarantine.exists() else "none"
+            data = dict(schema="paseo-rework-history/1", playbook=playbook, run_id=run_id,
+                        epoch=1, next_item=1, items={}, rounds=[])
+        rounds = data["rounds"]
+        last = rounds[-1] if rounds else {}
+        active = last.get("outcome") in ("changes_requested", "escalate") and last["epoch"] == data["epoch"]
+        print("STATE=" + state, "MODE=" + ("converge" if active else "full"))
+        print("EPOCH=", data["epoch"], " NEXT_SEQ=", len(rounds)+1, " NEXT_ITEM=", data["next_item"], sep="")
+        print("LAST", json.dumps(last, ensure_ascii=False))
+
+        def receipt(row, role):
+            path = directory / f"receipt-{row['seq']}-{role}.json"
+            return json.loads(path.read_text()) if path.exists() else None
+
+        def attempts(rounds, role):
+            counts = Counter()
+            for row in rounds:
+                record = receipt(row, role)
+                if record is not None:
+                    for item in row[role + "_ids"]:
+                        if record["items"].get(item) in ("fixed", "partial", "not_fixed"):
+                            counts[item] += 1
+            return counts
+
+        for role in ("native", "fable"):
+            record = receipt(last, role) if active else None
+            required = active and (role == "native" or last["fable_ids"])
+            print("RECEIPT", role, "=", "ok" if record else "missing" if required else "n/a",
+                  record["items"] if record else {})
+        native = attempts(rounds, "native")
+        fable = attempts(rounds, "fable")
+        for item, info in data["items"].items():
+            print(item, info["status"], info["blocking"], native[item], fable[item], info["seen"], info["title"])
+        rework = [row for row in rounds if row["outcome"] in ("changes_requested", "escalate")]
+        print("LANE_ROUNDS=", sum(row["lane"] == lane for row in rework), " RUN_ROUNDS=", len(rework),
+              " FABLE_ROUNDS=", sum(bool(row["fable_ids"]) and receipt(row, "fable") is not None for row in rework),
+              " REPLANS=", data["epoch"]-1, sep="")
+        PY
+        loop={{ loop }}，0 是首次审查，≥1 是收口。收口时 STATE=none/corrupt 在 findings 开头写「历史缺失」，检查全部 diff，仍用收口阈值。只读仓库；除角色说明的验证例外外，只有私有返工目录可写。重试已恢复前态，以下「本次派单」以脚本输出 LAST 的 seq、清单与 baseline_head 为准。
+        阻塞类问题只有三类，每条必须附证据：
+        (a) 结果正确性错误：产物里标定为正确的结果、期望输出或数据本身是错的；或按产物现有的判定规则，正确的输入会被判为错误、错误的输入会被判为正确。必须给出具体反例（输入、期望、实际），并且依据任务书、权威规范或可运行的验证就能明确判定。需要靠特定语境、少见用法或进一步解释才成立的，不算。
+        (b) 验证失败：任务书或返工清单列出的构建、测试、lint、类型检查等命令失败（附命令与输出），或与本任务相关的改动没有提交。
+        (c) 违反硬约束：任务书写明的约束，或根因优先与禁止捷径规则（包括 fix_type 为 root_fix 而改动实际只治标、捷径扫描命中且确属掩盖问题）。要指出具体约束和违反位置。
+        其余一律是非阻塞：存在可争议的备选答案或做法、边缘情形、覆盖或说明还可以更全、断言可以更严、措辞、可读性与风格。拿不准或证据不足的按非阻塞处理，举证责任在提出问题的一方。
+        首次审查按角色重点全面检查 git diff $(git merge-base HEAD origin/main)，每条标阻塞或非阻塞，分节【审查模式】【问题】【根因检查】。
+        收口只做三件事：
+        1. 读本次派单的 native-<seq>.md，回执供参考。逐条写「Rn：已修好 / 未修好（证据）」，按原修复要求判断。
+        2. 用 git diff <派单的 baseline_head> 和 git status --porcelain 检查返工回归及未提交的任务改动。
+        3. 新问题（含回归）只有阻塞才要求返工，其他写遗留。history.json 已 deferred 的条目必须有新证据才能重新判为阻塞。
+        收口 findings 分节【审查模式】【上一轮清单核对】【回归】【新问题（阻塞）】【遗留（非阻塞）】【根因检查】。
         必须做以下检查，并在 `findings` 中单列「根因检查」一节写出结论：
         1. 改动是否真的消除了上面的根因：顺着因果链确认根因那一环被改掉了，而不只是现象消失、测试变绿；
         2. 捷径扫描的每一处命中：是正当用法，还是在掩盖问题，并说明依据；
@@ -213,10 +370,111 @@ steps:
         fix_type 为 root_fix 而改动实际只治标，或治标之处没有在方案中说明理由：按阻塞问题处理。
         若实现汇报了「根因存疑」或「超出 quick 范围」，核实其证据并在 findings 中给出判断；证据成立时不要再要求返工硬补，报 `use_t123`。
 
-        给出 outcome：
-        - `approved`：无阻塞问题（轻微风格建议不算），`fix_list` 填「无」；
-        - `changes_requested`：（仅 loop 为 0 或 1 时）存在真实缺陷、回归、关键漏测、未达目标或违反硬约束。`fix_list` 写合并去重后的逐条返工清单（每条含文件位置、问题与修复要求），末尾附「验证命令」一节；它会原样作为 Neon 返工的唯一输入。
-        - `use_t123`：不再自动返工，流程直接结束，`findings` 开头写「建议改走 t123：」及理由，`fix_list` 写剩余未解决的问题。以下情况报它：loop 为 2（第 2 轮返工后的审查，自动返工已用完）仍有阻塞问题；或根因判断有误；或问题超出 quick 范围（跨两侧、要改接口/数据格式/依赖）。
+        首次审查发现的真实缺陷都记录 blocking 并返工。误报剔除；纯风格或可选改进只在值得留档时记遗留。
+        收口逐条核验旧清单，已修好记 fixed，未修好继续返工；非阻塞旧条目本线已执行两次则记 deferred，note 写「本线两次未修好，非阻塞，转遗留」。新证据推翻原判记 rejected 并说明。新问题只有阻塞才进清单，其余记 deferred 和 new_deferred_ids。遗留没有新证据不得重开。
+        同一实体或场景违反同一要求沿用 Rn，即使行号移动；同轮去重后 seen 加一。用 next_item 递增分配新号，永不复用。
+        没有待修项报 approved、fix_list 填「无」。loop 0 或 1 有待修项报 changes_requested，summary 与 fix_list 相同，以【遗留】n 条开头，随后逐条列清单及验证命令。loop≥2 未修好的非阻塞旧项转遗留，有未修好的阻塞旧项或阻塞新问题则 use_t123。任何轮次根因错或超范围也 use_t123，findings 开头说明「建议改走 t123：」及理由，fix_list 写剩余问题。无升级。
+        以恢复后的 history.json 为前态。无历史时初始化如下（run_id 与 playbook 填实际值）：
+        {
+          "schema": "paseo-rework-history/1",
+          "playbook": "quick",
+          "run_id": "{{ run.id }}",
+          "epoch": 1,
+          "next_item": 1,
+          "items": {},
+          "rounds": []
+        }
+        items 以 Rn 为键，每项写 title、location、requirement、blocking（布尔）、status（open/fixed/deferred/rejected/superseded）、epoch、first_seq、seen、note。
+        每次决定（包括批准或转出）都追加一条 rounds。写 seq=NEXT_SEQ、epoch、lane、triage_loop（整数）、mode（full/converge）、outcome、baseline_head（git rev-parse HEAD）、native_ids、fable_ids、new_deferred_ids。非返工两份派单编号都为空。
+        写 history.next.json；dispatch.next.json 使用 schema=paseo-rework-dispatch/1，含 playbook、run_id、最后一条记录的 seq、epoch、lane、triage_loop、outcome、baseline_head、native_ids、fable_ids，kind 仅在返工时为 rework，否则 none。
+        返工写 native-<seq>.md，逐条写编号、位置、问题、修复要求、验证命令，quick 的 fable_ids 恒为空，不生成升级清单；重算时清理本序号已失效的清单。执行者只写自己的回执。
+        python3 - "$REWORK_DIR" quick quick "{{ loop }}" <<'PY'
+        import json
+        import os
+        import re
+        import shutil
+        import sys
+        from collections import Counter
+        from pathlib import Path
+
+        directory, playbook, lane, loop = sys.argv[1:]
+        directory = Path(directory)
+
+        def receipt(row, role):
+            path = directory / f"receipt-{row['seq']}-{role}.json"
+            return json.loads(path.read_text()) if path.exists() else None
+
+        def attempts(rounds, role):
+            counts = Counter()
+            for row in rounds:
+                record = receipt(row, role)
+                if record is not None:
+                    for item in row[role + "_ids"]:
+                        if record["items"].get(item) in ("fixed", "partial", "not_fixed"):
+                            counts[item] += 1
+            return counts
+
+        def require(condition, reason):
+            if not condition:
+                raise ValueError(reason)
+
+        def validate():
+            h = json.loads((directory / "history.next.json").read_text())
+            d = json.loads((directory / "dispatch.next.json").read_text())
+            require(h["schema"] == "paseo-rework-history/1" and d["schema"] == "paseo-rework-dispatch/1", "schema")
+            require(h["playbook"] == d["playbook"] == playbook and h["run_id"] == d["run_id"] == directory.name, "run or playbook")
+            rounds = h["rounds"]
+            require([r["seq"] for r in rounds] == list(range(1, len(rounds)+1)), "seq")
+            old = json.loads(history.read_text()) if history.exists() else dict(rounds=[])
+            require(rounds[:-1] == old["rounds"], "previous rounds changed")
+            row = rounds[-1]
+            require((row["lane"], row["triage_loop"], row["epoch"]) == (lane, int(loop), h["epoch"]), "lane/loop/epoch")
+            for field in ("seq", "epoch", "lane", "triage_loop", "outcome", "baseline_head", "native_ids", "fable_ids"):
+                require(d[field] == row[field], field)
+            native = d["native_ids"]
+            fable = d["fable_ids"]
+            outcome = d["outcome"]
+            allowed = ["approved", "changes_requested", "use_t123"] if playbook == "quick" else ["approved", "changes_requested", "replan", "escalate"]
+            require(outcome in allowed, "outcome")
+            rework = outcome in ("changes_requested", "escalate")
+            require(d["kind"] == ("rework" if rework else "none"), "kind")
+            require((outcome == "escalate") == bool(fable), "escalate requires upgraded items")
+            require(outcome != "changes_requested" or native, "empty native list")
+            require(rework or not native, "non-rework dispatch has items")
+            ids = native + fable
+            require(len(set(ids)) == len(ids), "duplicate assignment")
+            for item in h["items"]:
+                require(re.fullmatch(r"R[1-9][0-9]*", item) and int(item[1:]) < h["next_item"], "item number")
+            for item in ids:
+                require(h["items"][item]["status"] == "open", "assigned item is not open")
+            seq = row["seq"]
+            require(not rework or (directory / f"native-{seq}.md").is_file(), "native list missing")
+            require((directory / f"fable-{seq}.md").exists() == bool(fable), "fable list mismatch")
+            if lane in ("frontend_hard", "backend_hard", "routine") and playbook == "t123":
+                counts = attempts(rounds[:-1], "native")
+                for item in fable:
+                    require(h["items"][item]["blocking"] is True and counts[item] >= 2, "ineligible escalation: " + item)
+                for item in native:
+                    require(counts[item] < 2, "exhausted native attempts: " + item)
+            else:
+                require(not fable, "lane cannot escalate")
+            return d
+
+        history = directory / "history.json"
+        previous = directory / "history.prev.json"
+        try:
+            dispatch = validate()
+        except (ValueError, KeyError, IndexError, TypeError, OSError) as error:
+            sys.exit("COMMIT FAILED: " + str(error))
+        if history.exists():
+            shutil.copyfile(history, previous)
+        elif previous.exists():
+            previous.unlink()
+        os.replace(directory / "history.next.json", history)
+        os.replace(directory / "dispatch.next.json", directory / "dispatch.json")
+        print("COMMIT OK seq={seq} kind={kind} native={native_ids} fable={fable_ids}".format(**dispatch))
+        PY
+        校验失败修正，必须看到 COMMIT OK 才汇报。三种 outcome 都填 deferred，汇总去重后逐条列 Rn｜位置｜问题｜首次提出轮次｜出现次数，没有填「无」。
     inputs:
       request: ~
       constraints: ~
@@ -225,8 +483,11 @@ steps:
       root_cause: ~
       fix_type: ~
       scan_report: "{{ steps.q2_shortcut_scan.outputs.scan_report }}"
+      gate_status: "{{ steps.q2_review_gate.outputs.gate_status }}"
+      gate_report: "{{ steps.q2_review_gate.outputs.gate_report }}"
       t2_report: "摘要：{{ steps.q2_impl.outputs.summary }}\n改动文件：{{ steps.q2_impl.outputs.changed_files }}\n测试报告：{{ steps.q2_impl.outputs.test_report }}\n（以上只代表首次实现；之后的返工同样体现在 git diff 中）"
     outputs:
+      deferred: { type: string, description: 跨轮去重后的遗留问题清单；没有填「无」 }
       findings: { type: string, description: 具体问题列表或确认通过说明（含「根因检查」一节；报 use_t123 时开头写「建议改走 t123：」及理由） }
       fix_list: { type: string, description: 合并去重后的逐条返工清单（含文件位置、修复要求与验证命令）；approved 时填「无」 }
     outcomes: [approved, changes_requested, use_t123]
