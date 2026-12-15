@@ -378,3 +378,17 @@ Colors are derived from item name: `palettes[name.charCodeAt(0) % palettes.lengt
 - **Error handling in Rust** — all functions return `Result<T, String>`, no custom error types
 - **Git operations** — shell out to `git` CLI, not git2 crate; ensure `git` is available
 - **Frontmatter convention** — SKILL.md uses YAML frontmatter (`---` delimited) for metadata
+
+---
+
+## Counterexample Checks for Code Review
+
+When a diff adds or changes decision rules (accept/reject/classify logic), reviewers run counterexample checks against both false rejects and false accepts using independent references and real product functions (`cd src-tauri && cargo test` runs existing Rust unit tests in `git.rs`, `mcp.rs`, `plugins.rs`, `secrets.rs`, `ssh_sync.rs`, `store/folders.rs`, and `store/mod.rs`). Probe the relevant checklist items below:
+
+- **Path & safety boundaries**: `ssh_sync.rs` (`validate_slug_segment`, `validate_remote_removable_path`, `validate_ssh_destination`), `store/mod.rs` (`resolve_project_subpath`), `plugins.rs` (`sanitize_zip_rel_path`, `sanitize_plugin_rel_subpath`) — test `..` traversal, mixed `/` and `\`, leading `-` flags, whitespace/control/NUL bytes, root/home/empty paths, absolute paths, and Windows drive/UNC prefixes.
+- **Source & URL parsing**: `plugins.rs` (`parse_git_plugin_spec`), `repo_sources.rs` (`parse_github_repo`), `marketplace.rs` (`parse_github_tree_url`), `store/settings.rs` (`parse_repo_from_remote_url`) — test HTTPS/SSH/`owner/repo` shorthand, `.git` suffixes, trailing `/`, `?query`/`#fragment`, `tree`/`blob` or `/-/tree/` subpaths, and empty/malformed segments.
+- **Frontmatter parsing**: `store/mod.rs` (`parse_skill_front_matter`), `repo_sources.rs` (`parse_front_matter`), `registry.rs` (`parse_frontmatter_name`), `src/pages/RepoBrowsePage.tsx` (`stripFrontMatter`) — test CRLF (`\r\n`), EOF `---` without trailing newline, single/double quotes, multiline `description` (`>`, `>-`, `|`, `|-`), inline vs list `tags`, unclosed delimiters, and cross-parser consistency.
+- **Name normalization**: `store/mod.rs` (`slugify`) and `registry.rs` (`sanitize_skill_name`) — test non-ASCII input, punctuation-only/empty results, leading/trailing dots or dashes, and name collisions.
+- **MCP config & secret scrubbing**: `mcp.rs` (`parse_external_entries_from_raw`, `sanitize_env_specs`, `sanitize_header_specs`) — test JSON vs TOML shapes and `stdio`/`http`/`sse` transport classification, duplicate/blank keys, and ensure secret tokens cannot leak through `default_value` or `value_template` into `library.json` or Git backups.
+- **Install status & symlinks**: `store/install.rs` (`is_symlink`, `create_skill_symlink`, `remove_symlink`, `check_symlink_status`, `check_slash_command_symlink_status`, `repair_broken_symlinks`) and `store/mod.rs` (`check_install_updates`) — test broken symlinks, relative link targets, real directories occupying link paths (must move aside, not delete), multi-alias apps, and Windows symlink/junction paths.
+- **Backward-compatible state loading**: `RepoLibrary` (`library.json`) and `LocalState` (`local-state.json`) in `domain.rs` (loaded via `store/mod.rs` `load_repo_library` / `load_local_state`) — verify older JSON files missing newly added fields still deserialize cleanly.
